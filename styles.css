@@ -37,3 +37,10 @@
 
 /* Business owner profile entry and editable owner details */
 .profile-mini{width:100%;text-align:left;border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;border-radius:10px;padding:12px 5px}.profile-mini:hover{background:#ffffff12}.profile-mini:focus-visible{outline:2px solid #8ba0f2;outline-offset:3px}.form-grid textarea{width:100%;min-height:110px;resize:vertical;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:8px;padding:11px;font:inherit;font-size:11px}.form-grid textarea:focus{outline:none;border-color:#8ba0f2;box-shadow:0 0 0 3px #4169e117}
+
+/* Firebase account gate */
+.auth-gate{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;padding:22px;background:rgba(8,18,30,.78);backdrop-filter:blur(10px)}
+.auth-gate[hidden]{display:none}
+.auth-card{width:min(100%,430px);padding:32px;border-radius:22px;background:var(--panel,#fff);color:var(--text,#17202b);box-shadow:0 24px 80px rgba(0,0,0,.25)}
+.auth-brand{font-size:25px;font-weight:800;letter-spacing:-1px;margin-bottom:22px}.auth-brand span{color:var(--accent,#2c7be5)}
+.auth-card h1{font-size:25px;margin:8px 0}.auth-intro{color:var(--muted,#687386);line-height:1.5;margin:8px 0 22px}.auth-card .field{display:grid;gap:7px;margin:14px 0}.auth-card input{width:100%;padding:13px 14px;border:1px solid var(--line,#dce2ea);border-radius:10px;background:var(--surface,#fff);color:inherit;font:inherit}.auth-submit{width:100%;justify-content:center;margin-top:8px}.auth-toggle{width:100%;margin-top:15px}.auth-message{min-height:20px;color:var(--muted,#687386);font-size:13px;line-height:1.4;margin:12px 0 0;overflow-wrap:anywhere}

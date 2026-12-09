@@ -42,6 +42,20 @@
       </div>
     </main>
   </div>
+  <section class="auth-gate" id="authGate" aria-label="BizPilot account sign in">
+    <form class="auth-card" id="authForm">
+      <div class="auth-brand">B<span>iz</span>Pilot</div>
+      <p class="eyebrow">SECURE BUSINESS WORKSPACE</p>
+      <h1 id="authHeading">Sign in to BizPilot</h1>
+      <p class="auth-intro">Sign in to access your business records securely across devices.</p>
+      <div class="field" id="authNameField" hidden><label for="authName">Full name</label><input id="authName" autocomplete="name" placeholder="Your name"></div>
+      <div class="field"><label for="authEmail">Email address</label><input id="authEmail" type="email" autocomplete="email" required placeholder="you@example.com"></div>
+      <div class="field"><label for="authPassword">Password</label><input id="authPassword" type="password" autocomplete="current-password" minlength="6" required placeholder="At least 6 characters"></div>
+      <button class="primary-button auth-submit" id="authSubmit" type="submit">Sign in</button>
+      <button class="text-button auth-toggle" id="authModeToggle" type="button">New to BizPilot? Create an account</button>
+      <p class="auth-message" id="authMessage" role="status"></p>
+    </form>
+  </section>
   <div class="toast" id="toast" role="status"></div>
   <dialog id="itemDialog" class="modal">
     <form id="itemForm" method="dialog">
@@ -50,6 +64,6 @@
       <div class="modal-actions"><button type="submit" class="secondary-button" value="cancel">Cancel</button><button type="submit" class="primary-button" id="saveItem" value="default">Save</button></div>
     </form>
   </dialog>
-  <script src="app.js?v=drag-swipe-fix-2"></script>
+  <script type="module" src="app.js?v=firebase-auth-cloud-1"></script>
 </body>
 </html>

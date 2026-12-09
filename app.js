@@ -1,3 +1,22 @@
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
+import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
+import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+
+const firebaseConfig = {
+  apiKey: 'AIzaSyA6JNOHD-1xI2Te6bUPPwMVe8gTY-W3OnY',
+  authDomain: 'business-management-plat-bc26e.firebaseapp.com',
+  projectId: 'business-management-plat-bc26e',
+  storageBucket: 'business-management-plat-bc26e.firebasestorage.app',
+  messagingSenderId: '888712036408',
+  appId: '1:888712036408:web:12fd645d5038d28b4466cd',
+  measurementId: 'G-GT8KMCV3J8'
+};
+const firebaseApp = initializeApp(firebaseConfig);
+const auth = getAuth(firebaseApp);
+const db = getFirestore(firebaseApp);
+let cloudReady = false;
+let authMode = 'login';
+
 const STORE_KEY='bizpilot_workspace_v1';
 const initialState={products:[],orders:[],customers:[],expenses:[],businessName:'My business',owner:{fullName:'',email:'',phone:'',jobTitle:'Business owner',businessType:'',businessAddress:'',country:'Nigeria',website:'',description:''}};
 let state=loadState(),currentView='overview',searchTerm='',toastTimer;
@@ -5,7 +24,14 @@ const $=s=>document.querySelector(s);
 const money=n=>new Intl.NumberFormat('en-NG',{style:'currency',currency:'NGN',maximumFractionDigits:0}).format(Number(n)||0);
 const escapeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function loadState(){try{return {...initialState,...JSON.parse(localStorage.getItem(STORE_KEY)||'{}')}}catch{return {...initialState}}}
-function saveState(){localStorage.setItem(STORE_KEY,JSON.stringify(state))}
+function saveState(){
+  localStorage.setItem(STORE_KEY,JSON.stringify(state));
+  const user=auth.currentUser;
+  if(cloudReady && user){
+    setDoc(doc(db,'users',user.uid,'workspace','main'),{...state,updatedAt:serverTimestamp()})
+      .catch(error=>notify('Cloud save failed: '+error.message));
+  }
+}
 function notify(message){const el=$('#toast');el.textContent=message;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),2600)}
 function today(){return new Date().toLocaleDateString('en-NG',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}
 $('#todayLabel').textContent=today().toUpperCase();
@@ -104,4 +130,37 @@ showcaseRoot.addEventListener('pointerup', finishShowcaseDrag);
 showcaseRoot.addEventListener('pointercancel', finishShowcaseDrag);
 showcaseRoot.addEventListener('lostpointercapture', finishShowcaseDrag);
 showcaseRoot.addEventListener('dragstart', e => { if (e.target.closest('.showcase-window')) e.preventDefault(); });
+// Firebase authentication and per-account cloud workspace sync.
+const authGate=$('#authGate');
+const authForm=$('#authForm');
+const authMessage=$('#authMessage');
+const authHeading=$('#authHeading');
+const authSubmit=$('#authSubmit');
+const authModeToggle=$('#authModeToggle');
+const authNameField=$('#authNameField');
+const authEmail=$('#authEmail');
+const authPassword=$('#authPassword');
+const authName=$('#authName');
+function setAuthMode(mode){authMode=mode;authHeading.textContent=mode==='login'?'Sign in to BizPilot':'Create your BizPilot account';authSubmit.textContent=mode==='login'?'Sign in':'Create account';authModeToggle.textContent=mode==='login'?'New to BizPilot? Create an account':'Already have an account? Sign in';authNameField.hidden=mode==='login';authMessage.textContent='';}
+authModeToggle.addEventListener('click',()=>setAuthMode(authMode==='login'?'register':'login'));
+authForm.addEventListener('submit',async e=>{e.preventDefault();authSubmit.disabled=true;authMessage.textContent='Connecting securely…';try{if(authMode==='register')await createUserWithEmailAndPassword(auth,authEmail.value.trim(),authPassword.value);else await signInWithEmailAndPassword(auth,authEmail.value.trim(),authPassword.value);}catch(error){authMessage.textContent=error.code==='auth/email-already-in-use'?'This email already has an account. Sign in instead.':error.code==='auth/weak-password'?'Use a password with at least 6 characters.':error.code==='auth/invalid-credential'?'Email or password is incorrect.':error.message;}finally{authSubmit.disabled=false;}});
+const signOutButton=document.createElement('button');signOutButton.type='button';signOutButton.className='icon-button';signOutButton.textContent='Sign out';signOutButton.setAttribute('aria-label','Sign out of BizPilot');$('.top-actions').appendChild(signOutButton);signOutButton.addEventListener('click',()=>signOut(auth));
+onAuthStateChanged(auth,async user=>{
+  cloudReady=false;
+  if(!user){authGate.hidden=false;return;}
+  authMessage.textContent='';
+  try{
+    const workspaceRef=doc(db,'users',user.uid,'workspace','main');
+    const snapshot=await getDoc(workspaceRef);
+    if(snapshot.exists()){const cloudData=snapshot.data();delete cloudData.updatedAt;state={...initialState,...cloudData};}
+    else {state={...initialState};await setDoc(workspaceRef,{...state,updatedAt:serverTimestamp()});}
+    localStorage.setItem(STORE_KEY,JSON.stringify(state));
+    cloudReady=true;
+    authGate.hidden=true;
+    setView(currentView||'overview');
+    notify('Signed in. Your workspace is connected to Firebase.');
+  }catch(error){authGate.hidden=false;authMessage.textContent='Could not load your cloud workspace: '+error.message+' Check that Firestore rules have been published.';}
+});
+setAuthMode('login');
+
 setView('overview');
