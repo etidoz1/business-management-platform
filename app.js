@@ -150,7 +150,27 @@ const checkVerification=$('#checkVerification');
 const verificationSignOut=$('#verificationSignOut');
 function setAuthMode(mode){authMode=mode;authHeading.textContent=mode==='login'?'Sign in to BizPilot':'Create your BizPilot account';authIntro.textContent=mode==='login'?'Sign in to access your business records securely across devices.':'Create an account to keep your business records securely across devices.';authSubmit.textContent=mode==='login'?'Sign in':'Create account';authModeToggle.textContent=mode==='login'?'New to BizPilot? Create an account':'Already have an account? Sign in';authNameField.hidden=mode==='login';authMessage.textContent='';authLoading.hidden=true;authForm.hidden=false;verificationPanel.hidden=true;}
 authModeToggle.addEventListener('click',()=>setAuthMode(authMode==='login'?'register':'login'));
-authForm.addEventListener('submit',async e=>{e.preventDefault();authSubmit.disabled=true;authMessage.textContent='Connecting securely…';try{if(authMode==='register'){const credential=await createUserWithEmailAndPassword(auth,authEmail.value.trim(),authPassword.value);await sendEmailVerification(credential.user);authMessage.textContent='A verification email has been sent. Open it, then return here and tap “I have verified”.';}else{await signInWithEmailAndPassword(auth,authEmail.value.trim(),authPassword.value);}}catch(error){authMessage.textContent=error.code==='auth/email-already-in-use'?'This email already has an account. Sign in instead.':error.code==='auth/weak-password'?'Use a password with at least 6 characters.':error.code==='auth/invalid-credential'?'Email or password is incorrect.':error.code==='auth/too-many-requests'?'Too many attempts. Please wait and try again.':error.message;}finally{authSubmit.disabled=false;}});
+authForm.addEventListener('submit',async e=>{
+  e.preventDefault();
+  authSubmit.disabled=true;
+  authMessage.textContent='Connecting securely…';
+  try{
+    if(authMode==='register'){
+      const credential=await createUserWithEmailAndPassword(auth,authEmail.value.trim(),authPassword.value);
+      verificationMessage.textContent='Your account is ready. Sending a verification email…';
+      await sendEmailVerification(credential.user);
+      verificationMessage.textContent='A verification email has been sent to '+(credential.user.email||'your email address')+'. Open it, then return here and tap “I have verified”.';
+    }else{
+      await signInWithEmailAndPassword(auth,authEmail.value.trim(),authPassword.value);
+    }
+  }catch(error){
+    const message=error.code==='auth/email-already-in-use'?'This email already has an account. Sign in instead.':error.code==='auth/weak-password'?'Use a password with at least 6 characters.':error.code==='auth/invalid-credential'?'Email or password is incorrect.':error.code==='auth/too-many-requests'?'Too many attempts. Please wait and try again.':error.message;
+    if(auth.currentUser&&!auth.currentUser.emailVerified)verificationMessage.textContent='Account created, but the verification email could not be sent: '+message+' You can try Resend verification email.';
+    else authMessage.textContent=message;
+  }finally{
+    authSubmit.disabled=false;
+  }
+});
 async function loadUserWorkspace(user){
   cloudReady=false;
   const workspaceRef=doc(db,'users',user.uid,'workspace','main');
