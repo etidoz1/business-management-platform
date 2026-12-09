@@ -1,81 +1,51 @@
-# Business Management Platform
+# BizPilot — Business Management Platform
 
-An all-in-one business operations platform planned for small and growing businesses.
+BizPilot is an early-stage business workspace prototype for small and growing businesses. The first release focuses on product catalogues, order tracking, customer records, expense logging and a basic business summary.
 
-## Vision
+## Current prototype
 
-Help business owners manage everyday operations in one place: products, orders, customers, sales, expenses, inventory and payment records.
+- Responsive dashboard and mobile navigation.
+- Product/service catalogue with add, search and delete.
+- Order recording and status updates.
+- Customer list derived from recorded orders.
+- Expense recording and deletion.
+- Revenue/expense summary and CSV export.
+- JSON backup export.
+- Light/dark appearance toggle.
+- Browser-local persistence using localStorage.
+- Empty states and basic input validation.
 
-## Target users
+## Important limitations
 
-The initial focus is on small businesses such as:
-- Food vendors and small restaurants.
-- Fashion and retail sellers.
-- Beauty businesses and salons.
-- Independent merchants and service businesses.
+This is a frontend prototype, not a production SaaS application. Data is stored only in the current browser and device. There is no user authentication, cloud database, multi-user access, server-side validation, live storefront, payment processing, automated receipts, staff roles, or cloud backup. Do not enter confidential or real customer financial information.
 
-The first customer segment will be selected through user interviews and validation before the product scope is expanded.
+The dashboard chart currently uses illustrative bars; financial totals are calculated from records entered by the user. Reports are operational summaries, not tax or audited financial statements.
 
-## Planned features
+## Run locally
 
-- Business accounts and profiles.
-- Product and service catalogue.
-- Shareable mini-storefront pages.
-- Order creation and order-status tracking.
-- Customer records and purchase history.
-- Inventory and stock-level management.
-- Sales and expense recording.
-- Invoices, receipts and payment-status tracking.
-- Payment-provider integration.
-- Basic sales and business reports.
-- WhatsApp-friendly sharing and customer contact links.
-- Role-based access for business staff.
-- Responsive mobile and desktop interface.
+Open `index.html` in a modern browser. No build step or package installation is required.
 
-## Initial MVP
+## Files
 
-The first release will focus on:
-1. Business registration and setup.
-2. Product catalogue management.
-3. A public, shareable storefront.
-4. Customer order submission.
-5. Order management dashboard.
-6. Basic sales records.
+- `index.html` — application structure.
+- `styles.css` — responsive interface and theme.
+- `app.js` — local demo data, navigation, forms, calculations and exports.
 
-Inventory, payment automation, staff roles and advanced reporting can follow after the core workflow is tested with real businesses.
+## Roadmap
 
-## Business model
+1. Validate the product with a focused group of small businesses.
+2. Add secure authentication and server-side data storage.
+3. Add business profiles and public shareable storefronts.
+4. Add robust inventory movements and order line items.
+5. Integrate payments through a supported payment provider, with verified webhooks.
+6. Add staff roles, permissions, audit history and cloud backups.
+7. Add notifications, invoices, receipts and richer reporting.
+8. Add automated tests, security review and production monitoring.
 
-A freemium subscription model may be tested:
-- Free plan for basic storefront and order management.
-- Paid plans for additional products, staff accounts, reporting and advanced features.
+## Security and privacy
 
-Pricing will be validated with business owners before launch. No prices or payment features are currently committed.
-
-## Proposed technology
-
-The final stack will be selected during implementation. Current candidates include:
-- HTML, CSS and JavaScript for the frontend.
-- Node.js / serverless APIs for backend services.
-- Firebase Authentication and Firestore or another suitable database.
-- Cloudflare for hosting and edge services.
-- Paystack or another supported payment provider, subject to account eligibility and integration requirements.
+Production authentication, access control, server-side validation, rate limiting, payment webhook verification, data export/deletion controls and privacy documentation must be implemented before handling real customer data or payments.
 
 ## Development status
 
-**Status: Repository initialized — product development not yet started.**
-
-This README describes the intended product and roadmap. It does not imply that the features listed above are already available.
-
-## Product principles
-
-- Solve a frequent, measurable business problem.
-- Keep onboarding simple for non-technical business owners.
-- Make mobile usability a priority.
-- Keep financial records clear and auditable.
-- Protect business and customer data.
-- Validate demand with real businesses before expanding scope.
-
-## Contributing
-
-This project is currently in its planning and early development stage. Contribution guidelines will be added when the codebase and workflow are established.
+**Frontend MVP prototype deployed for review.** Production backend and payment integrations remain future milestones.

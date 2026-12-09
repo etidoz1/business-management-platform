@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101b2d">
+  <meta name="description" content="A simple business workspace for products, orders, customers, expenses and sales.">
+  <title>BizPilot — Business workspace</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#" aria-label="BizPilot home"><span class="brand-mark">B</span><span>bizpilot<span class="brand-dot">.</span><small>BUSINESS WORKSPACE</small></span></a>
+      <div class="workspace-switch"><span class="workspace-avatar">M</span><span><b>My business</b><small>Starter workspace</small></span><span class="chevron">⌄</span></div>
+      <p class="nav-label">WORKSPACE</p>
+      <nav class="nav-list" aria-label="Main navigation">
+        <button class="nav-item active" data-view="overview"><span>▦</span> Overview</button>
+        <button class="nav-item" data-view="products"><span>▤</span> Products & services</button>
+        <button class="nav-item" data-view="orders"><span>⇄</span> Orders</button>
+        <button class="nav-item" data-view="customers"><span>♙</span> Customers</button>
+        <button class="nav-item" data-view="expenses"><span>↗</span> Expenses</button>
+        <button class="nav-item" data-view="reports"><span>▥</span> Reports</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="help-card"><span class="help-icon">✦</span><b>Grow with clarity</b><p>Keep your daily business activity in one place.</p><button id="quickGuide">Quick guide ↗</button></div>
+        <button class="nav-item" data-view="settings"><span>⚙</span> Settings</button>
+        <div class="profile-mini"><span class="profile-avatar">U</span><span><b>Business owner</b><small>Local demo account</small></span><span class="more">···</span></div>
+      </div>
+    </aside>
+    <main class="main-area">
+      <header class="topbar"><button class="mobile-menu" id="mobileMenu" aria-label="Open menu">☰</button><div class="crumb">Workspace <span>/</span> <b id="pageCrumb">Overview</b></div><div class="top-actions"><span class="demo-pill"><i></i> DEMO MODE</span><button class="icon-button" id="themeToggle" aria-label="Toggle theme">◐</button><button class="top-avatar">U</button></div></header>
+      <div class="content-wrap">
+        <section class="welcome-row"><div><p class="eyebrow" id="todayLabel">YOUR BUSINESS AT A GLANCE</p><h1 id="pageTitle">Good morning. <span>Here's your overview.</span></h1><p class="subhead" id="pageSubtitle">A clear picture of what's happening in your business.</p></div><button class="primary-button" id="addPrimary">＋ <span id="primaryLabel">Add product</span></button></section>
+        <div id="viewRoot" aria-live="polite"></div>
+        <footer>BizPilot <span>•</span> Independent business workspace <span class="footer-note">Demo data stays in this browser.</span></footer>
+      </div>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <dialog id="itemDialog" class="modal">
+    <form id="itemForm" method="dialog">
+      <div class="modal-head"><div><p class="eyebrow">BUSINESS WORKSPACE</p><h2 id="dialogTitle">Add product</h2></div><button class="close-button" value="cancel" aria-label="Close">×</button></div>
+      <div id="dialogFields" class="form-grid"></div>
+      <div class="modal-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" id="saveItem" value="default">Save</button></div>
+    </form>
+  </dialog>
+  <script src="app.js"></script>
+</body>
+</html>
