@@ -34,3 +34,6 @@
 
 @media(max-width:760px){.bizpilot-showcase{padding:13px 11px;margin-bottom:17px}.showcase-heading{align-items:flex-start;flex-direction:column;gap:4px}.showcase-card{height:155px}.showcase-card span{font-size:13px;left:14px;bottom:13px}}
 @media(prefers-reduced-motion:reduce){.showcase-track{animation:none;transform:none}.showcase-window{overflow-x:auto}.showcase-card{flex-basis:10%}}
+
+/* Business owner profile entry and editable owner details */
+.profile-mini{width:100%;text-align:left;border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;border-radius:10px;padding:12px 5px}.profile-mini:hover{background:#ffffff12}.profile-mini:focus-visible{outline:2px solid #8ba0f2;outline-offset:3px}.form-grid textarea{width:100%;min-height:110px;resize:vertical;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:8px;padding:11px;font:inherit;font-size:11px}.form-grid textarea:focus{outline:none;border-color:#8ba0f2;box-shadow:0 0 0 3px #4169e117}
