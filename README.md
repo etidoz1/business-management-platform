@@ -1,51 +1,57 @@
 # BizPilot — Business Management Platform
 
-BizPilot is an early-stage business workspace prototype for small and growing businesses. The first release focuses on product catalogues, order tracking, customer records, expense logging and a basic business summary.
+BizPilot is an early-stage business workspace for small and growing businesses. The current MVP includes a responsive dashboard for products and services, orders, customers, expenses, owner details and basic reports.
 
-## Current prototype
+## Current features
 
 - Responsive dashboard and mobile navigation.
 - Product/service catalogue with add, search and delete.
 - Order recording and status updates.
-- Customer list derived from recorded orders.
+- Customer records derived from recorded orders.
 - Expense recording and deletion.
-- Revenue/expense summary and CSV export.
-- JSON backup export.
+- Revenue/expense summary, CSV export and JSON backup export.
 - Light/dark appearance toggle.
-- Browser-local persistence using localStorage.
-- Empty states and basic input validation.
+- Firebase Authentication with email/password sign-in and registration.
+- Email verification required before workspace access, with resend and verification-check actions.
+- Firestore cloud workspace stored separately for each authenticated user at `users/{uid}/workspace/main`.
+- Browser-local persistence for responsive use and local fallback.
+
+## Firebase setup
+
+The web app uses Firebase Authentication and Cloud Firestore. Email/Password sign-in must be enabled in Firebase Authentication. The deployed site domain must be listed under Authentication → Settings → Authorized domains. The Firestore rules in `firestore.rules` allow each signed-in user to read and write only their own workspace document and deny all other access by default.
+
+The current data model is per-user. Shared businesses, staff invitations, team roles and cross-user collaboration are not implemented. Existing browser-local records are not automatically migrated to Firestore; a new cloud workspace starts with an empty state unless data is entered after sign-in.
 
 ## Important limitations
 
-This is a frontend prototype, not a production SaaS application. Data is stored only in the current browser and device. There is no user authentication, cloud database, multi-user access, server-side validation, live storefront, payment processing, automated receipts, staff roles, or cloud backup. Do not enter confidential or real customer financial information.
+This remains an early-stage MVP, not a production-ready SaaS platform. It does not yet include staff roles, business membership, server-side business workflows, automated receipts, payment processing, verified payment webhooks, a live storefront, comprehensive audit history, or production monitoring. The dashboard chart includes illustrative bars; financial totals are calculated from records entered by the user. Reports are operational summaries, not tax or audited financial statements.
 
-The dashboard chart currently uses illustrative bars; financial totals are calculated from records entered by the user. Reports are operational summaries, not tax or audited financial statements.
+Do not enter confidential or real customer financial information until the product has completed a full security, privacy and operational review.
 
-## Run locally
+## Run and deploy
 
-Open `index.html` in a modern browser. No build step or package installation is required.
+Use the GitHub Pages deployment or serve the project from a local web server. Opening `index.html` directly as a `file://` URL is not a supported Firebase sign-in origin. Any local test server domain must be added to Firebase Authentication → Settings → Authorized domains.
+
+No frontend build step or package installation is required; Firebase SDK modules are loaded from Google's CDN.
 
 ## Files
 
-- `index.html` — application structure.
-- `styles.css` — responsive interface and theme.
-- `app.js` — local demo data, navigation, forms, calculations and exports.
+- `index.html` — application structure and authentication screens.
+- `styles.css` — responsive interface, theme and authentication presentation.
+- `app.js` — Firebase initialization, authentication state, workspace sync, navigation, forms, calculations and exports.
+- `firestore.rules` — per-user Firestore access control.
+- `.nojekyll` — disables Jekyll processing for GitHub Pages.
 
 ## Roadmap
 
 1. Validate the product with a focused group of small businesses.
-2. Add secure authentication and server-side data storage.
-3. Add business profiles and public shareable storefronts.
-4. Add robust inventory movements and order line items.
-5. Integrate payments through a supported payment provider, with verified webhooks.
-6. Add staff roles, permissions, audit history and cloud backups.
-7. Add notifications, invoices, receipts and richer reporting.
-8. Add automated tests, security review and production monitoring.
-
-## Security and privacy
-
-Production authentication, access control, server-side validation, rate limiting, payment webhook verification, data export/deletion controls and privacy documentation must be implemented before handling real customer data or payments.
+2. Add shared business workspaces, staff invitations and granular roles.
+3. Add robust inventory movements and order line items.
+4. Integrate payments through a supported payment provider, with verified webhooks.
+5. Add audit history, cloud backups and data export/deletion controls.
+6. Add notifications, invoices, receipts and richer reporting.
+7. Complete automated testing, security review and production monitoring.
 
 ## Development status
 
-**Frontend MVP prototype deployed for review.** Production backend and payment integrations remain future milestones.
+**Firebase-backed MVP deployed for review.** Authentication, email verification and per-user Firestore storage are implemented. Shared team access and production SaaS hardening remain future milestones.

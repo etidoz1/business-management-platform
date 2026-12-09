@@ -18,7 +18,9 @@
 .showcase-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 2px 12px}
 .showcase-heading span{font:800 9px Manrope,sans-serif;letter-spacing:1.5px;color:var(--blue)}
 .showcase-heading small{font-size:10px;color:var(--muted)}
-.showcase-window{overflow:hidden;position:relative;width:100%;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}\n.showcase-window.is-dragging{cursor:grabbing}\n.showcase-card img{-webkit-user-drag:none;user-select:none;pointer-events:none}
+.showcase-window{overflow:hidden;position:relative;width:100%;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.showcase-window.is-dragging{cursor:grabbing}
+.showcase-card img{-webkit-user-drag:none;user-select:none;pointer-events:none}
 .showcase-track{display:flex;gap:0;width:1000%;animation:showcase-slideshow 24s ease-in-out infinite;will-change:transform}
 .showcase-card{position:relative;flex:0 0 10%;height:190px;overflow:hidden;border-radius:11px;background:#1b2a42}
 .showcase-card img{display:block;width:100%;height:100%;object-fit:cover;filter:brightness(.76)}
