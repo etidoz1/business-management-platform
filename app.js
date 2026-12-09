@@ -45,4 +45,61 @@ sidebar.addEventListener('touchstart',e=>{touchStartX=e.changedTouches[0].client
 sidebar.addEventListener('touchend',e=>{if(touchStartX!==null&&touchStartX-e.changedTouches[0].clientX>65)closeSidebar();touchStartX=null},{passive:true});
 $('#themeToggle').addEventListener('click',()=>{document.body.classList.toggle('dark');localStorage.setItem('bizpilot_dark',document.body.classList.contains('dark')?'1':'0')});if(localStorage.getItem('bizpilot_dark')==='1')document.body.classList.add('dark');$('#quickGuide').addEventListener('click',()=>notify('Start by adding a product, then record an order or expense.'));$('#viewRoot').addEventListener('click',e=>{if(e.target.id==='exportCsv'){const rows=[['Order ID','Customer','Date','Total','Status'],...state.orders.map(o=>[o.id,o.customer,o.date,o.total,o.status])];exportFile('bizpilot-orders.csv',rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n'),'text/csv')}});
 $('#viewRoot').addEventListener('click',e=>{if(e.target.id==='saveSettings'){const n=$('#businessName').value.trim();if(!n)return notify('Enter a business name.');state.businessName=n;saveState();notify('Business name saved on this device.');}if(e.target.id==='exportData')exportFile('bizpilot-backup.json',JSON.stringify(state,null,2),'application/json');if(e.target.id==='clearData'&&confirm('Permanently clear all local demo records?')){state={...initialState};saveState();render();notify('Local demo data cleared.')}});
-// Interactive showcase: drag with a mouse or swipe with a finger. Autoplay resumes on release.\nlet showcaseDrag=null;\nconst showcaseRoot=$('#viewRoot');\nshowcaseRoot.addEventListener('pointerdown',e=>{const win=e.target.closest('.showcase-window');if(!win||e.button>0)return;const track=win.querySelector('.showcase-track');const animation=track?.getAnimations().find(a=>a.effect);if(!track||!animation)return;e.preventDefault();animation.pause();showcaseDrag={win,track,animation,pointerId:e.pointerId,startX:e.clientX,startTime:Number(animation.currentTime)||0,width:win.getBoundingClientRect().width,moved:false};win.classList.add('is-dragging');win.setPointerCapture(e.pointerId);});\nshowcaseRoot.addEventListener('pointermove',e=>{const d=showcaseDrag;if(!d||e.pointerId!==d.pointerId)return;const dx=e.clientX-d.startX;if(Math.abs(dx)>3)d.moved=true;if(d.moved){const duration=Number(d.animation.effect.getTiming().duration)||24000;const shifted=d.startTime-(dx/Math.max(1,d.width))*(duration/5);d.animation.currentTime=Math.max(0,Math.min(duration,shifted));}});\nfunction finishShowcaseDrag(e){const d=showcaseDrag;if(!d||e.pointerId!==d.pointerId)return;d.win.classList.remove('is-dragging');showcaseDrag=null;d.animation.pause();window.setTimeout(()=>{if(d.animation.effect&&d.track.isConnected)d.animation.play()},650);}\nshowcaseRoot.addEventListener('pointerup',finishShowcaseDrag);showcaseRoot.addEventListener('pointercancel',finishShowcaseDrag);showcaseRoot.addEventListener('dragstart',e=>{if(e.target.closest('.showcase-window'))e.preventDefault()});\nsetView('overview');
+// Interactive showcase: drag or swipe to any image; autoplay resumes from the selected image.
+let showcaseDrag = null;
+let showcaseResumeTimer = null;
+const showcaseRoot = $('#viewRoot');
+showcaseRoot.addEventListener('pointerdown', e => {
+  const win = e.target.closest('.showcase-window');
+  if (!win || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  const track = win.querySelector('.showcase-track');
+  if (!track) return;
+  if (showcaseResumeTimer) clearTimeout(showcaseResumeTimer);
+  const computed = getComputedStyle(track).transform;
+  let currentX = 0;
+  if (computed && computed !== 'none') {
+    try { currentX = new DOMMatrixReadOnly(computed).m41; }
+    catch (_) { const values = computed.match(/matrix\(([^)]+)\)/); if (values) currentX = Number(values[1].split(',')[4]) || 0; }
+  }
+  const slideWidth = Math.max(1, win.getBoundingClientRect().width);
+  track.style.animation = 'none';
+  track.style.transition = 'none';
+  track.style.transform = `translate3d(${currentX}px,0,0)`;
+  void track.offsetWidth;
+  showcaseDrag = { win, track, pointerId: e.pointerId, startX: e.clientX, startPosition: currentX, currentX, slideWidth };
+  win.classList.add('is-dragging');
+  try { win.setPointerCapture(e.pointerId); } catch (_) {}
+  e.preventDefault();
+});
+showcaseRoot.addEventListener('pointermove', e => {
+  const d = showcaseDrag;
+  if (!d || e.pointerId !== d.pointerId) return;
+  const delta = e.clientX - d.startX;
+  d.currentX = Math.max(-d.slideWidth * 5, Math.min(0, d.startPosition + delta));
+  d.track.style.transform = `translate3d(${d.currentX}px,0,0)`;
+  if (Math.abs(delta) > 3) e.preventDefault();
+});
+function finishShowcaseDrag(e) {
+  const d = showcaseDrag;
+  if (!d || e.pointerId !== d.pointerId) return;
+  showcaseDrag = null;
+  d.win.classList.remove('is-dragging');
+  let slide = Math.round(-d.currentX / d.slideWidth);
+  if (slide >= 5) slide = 0;
+  slide = Math.max(0, Math.min(4, slide));
+  d.track.style.transition = 'transform 280ms cubic-bezier(.2,.75,.25,1)';
+  d.track.style.transform = `translate3d(${-slide * d.slideWidth}px,0,0)`;
+  showcaseResumeTimer = window.setTimeout(() => {
+    if (!d.track.isConnected) return;
+    d.track.style.transition = '';
+    d.track.style.animation = 'showcase-slideshow 24s ease-in-out infinite';
+    d.track.style.animationDelay = slide ? `-${slide * 4.8}s` : '0s';
+    d.track.style.transform = '';
+    showcaseResumeTimer = null;
+  }, 320);
+}
+showcaseRoot.addEventListener('pointerup', finishShowcaseDrag);
+showcaseRoot.addEventListener('pointercancel', finishShowcaseDrag);
+showcaseRoot.addEventListener('lostpointercapture', finishShowcaseDrag);
+showcaseRoot.addEventListener('dragstart', e => { if (e.target.closest('.showcase-window')) e.preventDefault(); });
+setView('overview');
