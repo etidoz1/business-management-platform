@@ -31,12 +31,14 @@ function exportFile(name,content,type){const blob=new Blob([content],{type}),url
 document.addEventListener('click',e=>{const nav=e.target.closest('[data-view]');if(nav){setView(nav.dataset.view);return}const action=e.target.closest('[data-action]');if(action){const type=action.dataset.action.replace('add-','');if(type==='product'||type==='order'||type==='expense')openForm(type);return}const del=e.target.closest('[data-delete]');if(del){const key=del.dataset.delete,id=del.dataset.id;if(confirm('Delete this record?')){state[key]=state[key].filter(x=>x.id!==id);saveState();render();notify('Record deleted.')}}});
 document.addEventListener('input',e=>{if(e.target.id==='searchBox'){const pos=e.target.selectionStart;searchTerm=e.target.value.toLowerCase();render();const box=$('#searchBox');box?.focus();box?.setSelectionRange(pos,pos)}});
 document.addEventListener('change',e=>{if(e.target.dataset.status){const item=state.orders.find(o=>o.id===e.target.dataset.status);if(item){item.status=e.target.value;saveState();render();notify('Order status updated.')}}});
-$('#itemForm').addEventListener('submit',handleSave);$('#addPrimary').addEventListener('click',()=>openForm(currentView==='orders'?'order':currentView==='customers'?'order':currentView==='expenses'?'expense':'product'));const sidebar=$('#sidebar'),sidebarBackdrop=$('#sidebarBackdrop');
-function closeSidebar(){sidebar.classList.remove('open');$('#mobileMenu').setAttribute('aria-expanded','false')}
-function openSidebar(){sidebar.classList.add('open');$('#mobileMenu').setAttribute('aria-expanded','true')}
-$('#mobileMenu').addEventListener('click',()=>sidebar.classList.contains('open')?closeSidebar():openSidebar());
-$('#sidebarClose').addEventListener('click',closeSidebar);
+$('#itemForm').addEventListener('submit',handleSave);$('#addPrimary').addEventListener('click',()=>openForm(currentView==='orders'?'order':currentView==='customers'?'order':currentView==='expenses'?'expense':'product'));const sidebar=$('#sidebar'),sidebarBackdrop=$('#sidebarBackdrop'),mobileMenu=$('#mobileMenu'),sidebarClose=$('#sidebarClose');
+function closeSidebar(){sidebar.classList.remove('open');mobileMenu.setAttribute('aria-expanded','false');mobileMenu.setAttribute('aria-label','Open menu')}
+function openSidebar(){sidebar.classList.add('open');mobileMenu.setAttribute('aria-expanded','true');mobileMenu.setAttribute('aria-label','Close menu')}
+mobileMenu.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();sidebar.classList.contains('open')?closeSidebar():openSidebar()});
+sidebarClose.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();closeSidebar()});
 sidebarBackdrop.addEventListener('click',closeSidebar);
+// Fallback outside-tap handler: closes even if a mobile browser misses the backdrop click.
+document.addEventListener('pointerdown',e=>{if(sidebar.classList.contains('open')&&!sidebar.contains(e.target)&&!mobileMenu.contains(e.target))closeSidebar()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSidebar()});
 let touchStartX=null;
 sidebar.addEventListener('touchstart',e=>{touchStartX=e.changedTouches[0].clientX},{passive:true});
