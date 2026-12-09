@@ -1,5 +1,5 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
-import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
+import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, reload, signOut } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
 const firebaseConfig = {
@@ -141,25 +141,35 @@ const authNameField=$('#authNameField');
 const authEmail=$('#authEmail');
 const authPassword=$('#authPassword');
 const authName=$('#authName');
-function setAuthMode(mode){authMode=mode;authHeading.textContent=mode==='login'?'Sign in to BizPilot':'Create your BizPilot account';authSubmit.textContent=mode==='login'?'Sign in':'Create account';authModeToggle.textContent=mode==='login'?'New to BizPilot? Create an account':'Already have an account? Sign in';authNameField.hidden=mode==='login';authMessage.textContent='';}
+const verificationPanel=$('#verificationPanel');
+const verificationMessage=$('#verificationMessage');
+const resendVerification=$('#resendVerification');
+const checkVerification=$('#checkVerification');
+const verificationSignOut=$('#verificationSignOut');
+function setAuthMode(mode){authMode=mode;authHeading.textContent=mode==='login'?'Sign in to BizPilot':'Create your BizPilot account';authSubmit.textContent=mode==='login'?'Sign in':'Create account';authModeToggle.textContent=mode==='login'?'New to BizPilot? Create an account':'Already have an account? Sign in';authNameField.hidden=mode==='login';authMessage.textContent='';authForm.hidden=false;verificationPanel.hidden=true;}
 authModeToggle.addEventListener('click',()=>setAuthMode(authMode==='login'?'register':'login'));
-authForm.addEventListener('submit',async e=>{e.preventDefault();authSubmit.disabled=true;authMessage.textContent='Connecting securely…';try{if(authMode==='register')await createUserWithEmailAndPassword(auth,authEmail.value.trim(),authPassword.value);else await signInWithEmailAndPassword(auth,authEmail.value.trim(),authPassword.value);}catch(error){authMessage.textContent=error.code==='auth/email-already-in-use'?'This email already has an account. Sign in instead.':error.code==='auth/weak-password'?'Use a password with at least 6 characters.':error.code==='auth/invalid-credential'?'Email or password is incorrect.':error.message;}finally{authSubmit.disabled=false;}});
+authForm.addEventListener('submit',async e=>{e.preventDefault();authSubmit.disabled=true;authMessage.textContent='Connecting securely…';try{if(authMode==='register'){const credential=await createUserWithEmailAndPassword(auth,authEmail.value.trim(),authPassword.value);await sendEmailVerification(credential.user);authMessage.textContent='A verification email has been sent. Open it, then return here and tap “I have verified”.';}else{await signInWithEmailAndPassword(auth,authEmail.value.trim(),authPassword.value);}}catch(error){authMessage.textContent=error.code==='auth/email-already-in-use'?'This email already has an account. Sign in instead.':error.code==='auth/weak-password'?'Use a password with at least 6 characters.':error.code==='auth/invalid-credential'?'Email or password is incorrect.':error.code==='auth/too-many-requests'?'Too many attempts. Please wait and try again.':error.message;}finally{authSubmit.disabled=false;}});
+async function loadUserWorkspace(user){
+  cloudReady=false;
+  const workspaceRef=doc(db,'users',user.uid,'workspace','main');
+  const snapshot=await getDoc(workspaceRef);
+  if(snapshot.exists()){const cloudData=snapshot.data();delete cloudData.updatedAt;state={...initialState,...cloudData};}
+  else {state={...initialState};await setDoc(workspaceRef,{...state,updatedAt:serverTimestamp()});}
+  localStorage.setItem(STORE_KEY,JSON.stringify(state));
+  cloudReady=true;authGate.hidden=true;setView(currentView||'overview');
+}
+resendVerification.addEventListener('click',async()=>{const user=auth.currentUser;if(!user)return;resendVerification.disabled=true;verificationMessage.textContent='Sending a new verification email…';try{await sendEmailVerification(user);verificationMessage.textContent='A new verification email has been sent. Check your inbox and spam folder.';}catch(error){verificationMessage.textContent=error.code==='auth/too-many-requests'?'Please wait before requesting another email.':error.message;}finally{resendVerification.disabled=false;}});
+checkVerification.addEventListener('click',async()=>{const user=auth.currentUser;if(!user)return;checkVerification.disabled=true;verificationMessage.textContent='Checking your email verification…';try{await reload(user);if(auth.currentUser.emailVerified){verificationPanel.hidden=true;authForm.hidden=false;verificationMessage.textContent='Email verified. Opening your workspace…';await loadUserWorkspace(auth.currentUser);notify('Email verified. Welcome to BizPilot.');}else{verificationMessage.textContent='We have not received confirmation yet. Open the verification email, then try again.';}}catch(error){verificationMessage.textContent='Could not check verification: '+error.message;}finally{checkVerification.disabled=false;}});
+verificationSignOut.addEventListener('click',async()=>{await signOut(auth);verificationPanel.hidden=true;authForm.hidden=false;setAuthMode('login');});
 const signOutButton=document.createElement('button');signOutButton.type='button';signOutButton.className='icon-button';signOutButton.textContent='Sign out';signOutButton.setAttribute('aria-label','Sign out of BizPilot');$('.top-actions').appendChild(signOutButton);signOutButton.addEventListener('click',()=>signOut(auth));
 onAuthStateChanged(auth,async user=>{
   cloudReady=false;
-  if(!user){authGate.hidden=false;return;}
-  authMessage.textContent='';
-  try{
-    const workspaceRef=doc(db,'users',user.uid,'workspace','main');
-    const snapshot=await getDoc(workspaceRef);
-    if(snapshot.exists()){const cloudData=snapshot.data();delete cloudData.updatedAt;state={...initialState,...cloudData};}
-    else {state={...initialState};await setDoc(workspaceRef,{...state,updatedAt:serverTimestamp()});}
-    localStorage.setItem(STORE_KEY,JSON.stringify(state));
-    cloudReady=true;
-    authGate.hidden=true;
-    setView(currentView||'overview');
-    notify('Signed in. Your workspace is connected to Firebase.');
-  }catch(error){authGate.hidden=false;authMessage.textContent='Could not load your cloud workspace: '+error.message+' Check that Firestore rules have been published.';}
+  if(!user){authGate.hidden=false;authForm.hidden=false;verificationPanel.hidden=true;return;}
+  authGate.hidden=false;
+  if(!user.emailVerified){authForm.hidden=true;verificationPanel.hidden=false;authHeading.textContent='Verify your email address';verificationMessage.textContent='We sent a confirmation link to '+(user.email||'your email address')+'. Open that email, tap the verification link, then return and tap “I have verified”. Check your spam folder if it is missing.';return;}
+  authForm.hidden=false;verificationPanel.hidden=true;authMessage.textContent='';
+  try{await loadUserWorkspace(user);notify('Signed in. Your workspace is connected to Firebase.');}
+  catch(error){authGate.hidden=false;authMessage.textContent='Could not load your cloud workspace: '+error.message+' Check that Firestore rules have been published.';}
 });
 setAuthMode('login');
 

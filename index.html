@@ -54,6 +54,13 @@
       <button class="primary-button auth-submit" id="authSubmit" type="submit">Sign in</button>
       <button class="text-button auth-toggle" id="authModeToggle" type="button">New to BizPilot? Create an account</button>
       <p class="auth-message" id="authMessage" role="status"></p>
+      <div class="verification-panel" id="verificationPanel" hidden>
+        <p class="auth-message" id="verificationMessage" role="status"></p>
+        <p>For your security, please confirm your email before opening your BizPilot workspace.</p>
+        <button class="primary-button auth-submit" id="checkVerification" type="button">I have verified my email</button>
+        <button class="text-button auth-toggle" id="resendVerification" type="button">Resend verification email</button>
+        <button class="text-button auth-toggle" id="verificationSignOut" type="button">Use a different account</button>
+      </div>
     </form>
   </section>
   <div class="toast" id="toast" role="status"></div>
@@ -64,6 +71,6 @@
       <div class="modal-actions"><button type="submit" class="secondary-button" value="cancel">Cancel</button><button type="submit" class="primary-button" id="saveItem" value="default">Save</button></div>
     </form>
   </dialog>
-  <script type="module" src="app.js?v=firebase-auth-cloud-1"></script>
+  <script type="module" src="app.js?v=email-verification-1"></script>
 </body>
 </html>
