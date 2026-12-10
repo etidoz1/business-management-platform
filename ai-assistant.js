@@ -70,7 +70,7 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
       const ai = getAI(firebaseApp, { backend: new GoogleAIBackend() });
       model = getGenerativeModel(ai, {
         model: 'gemini-3.5-flash-lite',
-        generationConfig: { responseMimeType: 'application/json', responseSchema, maxOutputTokens: 1200 }
+        generationConfig: { responseMimeType: 'application/json', responseSchema, maxOutputTokens: 4096 }
       });
     }
     return model;
@@ -257,7 +257,14 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
         const product = next.products.find(p => String(p.name || '').trim().toLowerCase() === after.name.toLowerCase());
         if (product) {
           if (proposal.entity === 'purchase') {
-            product.stock = Number(product.stock || 0) + after.quantity;
+            const previousStock = Number(product.stock || 0);
+            const previousCost = Number(product.costPrice);
+            product.stock = previousStock + after.quantity;
+            if (previousStock === 0 || Number.isFinite(previousCost)) {
+              product.costPrice = previousStock > 0 && Number.isFinite(previousCost)
+                ? ((previousStock * previousCost) + (after.quantity * after.unitCost)) / (previousStock + after.quantity)
+                : after.unitCost;
+            }
             after.inventoryStatus = 'updated'; after.productId = product.id;
           } else {
             if (Number(product.stock || 0) < after.quantity) throw new Error(`Not enough recorded stock for ${after.name}. Current stock: ${product.stock}. The sale was not applied. Record a purchase or correct the quantity first.`);
