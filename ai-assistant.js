@@ -178,7 +178,7 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
     return validated;
   }
 
-    function displayProposal(proposals) {
+  function displayProposal(proposals) {
     pendingProposal = proposals;
     const cards = proposals.map((proposal, index) => {
       const title = proposal.operation.startsWith('create_') ? 'Create' : proposal.operation.startsWith('update_') ? 'Update' : 'Delete';
@@ -189,7 +189,7 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
         return `<div class="ai-proposal-field"><label for="aiField_${index}_${key}">${safeText(label)}</label><input id="aiField_${index}_${key}" data-ai-index="${index}" data-ai-field="${key}" type="${type}"${step} value="${safeText(value)}"></div>`;
       }).join('');
       const beforeHtml = proposal.before ? `<div class="ai-before-after"><b>Current record:</b> ${safeText(JSON.stringify(proposal.before))}</div>` : '';
-      return `<section class="ai-proposal-card"><div class="ai-proposal-title"><b>${index + 1}. ${safeText(title)} ${safeText(proposal.entity)}</b><span>Review</span></div><p>${safeText(proposal.summary || `Proposed ${proposal.operation.replace('_', ' ')}`)}</p>${beforeHtml}${fieldsHtml ? `<div class="ai-proposal-fields">${fieldsHtml}</div>` : ''}</section>`;
+      return `<section class="ai-proposal-card"><div class="ai-proposal-title"><b>${index + 1}. ${safeText(title)} ${safeText(proposal.entity)}</b><button class="ai-review-button" type="button" data-ai-review="${index}" aria-expanded="false">Review details</button></div><p>${safeText(proposal.summary || `Proposed ${proposal.operation.replace('_', ' ')}`)}</p><div class="ai-proposal-details" id="aiProposalDetails_${index}" hidden>${beforeHtml}${fieldsHtml ? `<div class="ai-proposal-fields">${fieldsHtml}</div>` : ''}</div><div class="ai-proposal-item-actions"><button class="secondary-button" type="button" data-ai-reject-one="${index}">Reject</button><button class="primary-button" type="button" data-ai-approve-one="${index}">Approve this record</button></div></section>`;
     }).join('');
     proposalWrap.innerHTML = `<div class="ai-proposal-title"><b>${proposals.length} proposed change(s)</b><span>Nothing is saved until approval</span></div>${cards}<div class="ai-proposal-actions"><button class="secondary-button" type="button" data-ai-reject>Reject all</button><button class="primary-button" type="button" data-ai-approve>Approve all & apply</button></div>`;
     proposalWrap.hidden = false;
@@ -312,18 +312,21 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
     return { next, before, after };
   }
 
-    async function approveProposal() {
+  async function approveProposal(index = null) {
     if (!pendingProposal || busy) return;
     const user = auth.currentUser;
     if (!user || !isCloudReady()) return addMessage('assistant', 'Your secure workspace is not ready. Please sign in again.', true);
     const proposals = pendingProposal;
+    const selectedIndexes = index === null ? proposals.map((_, i) => i) : [index];
+    if (selectedIndexes.some(i => !proposals[i])) return;
     const edited = readEditedFields(proposals);
     busy = true; sendButton.disabled = true;
-    const approveButton = proposalWrap.querySelector('[data-ai-approve]'); if (approveButton) approveButton.disabled = true;
+    proposalWrap.querySelectorAll('[data-ai-approve], [data-ai-approve-one], [data-ai-reject], [data-ai-reject-one]').forEach(button => { button.disabled = true; });
     try {
       let next = clone(getState());
-      const changes = proposals.map((proposal, index) => {
-        const change = prepareChange(proposal, edited[index], next);
+      const changes = selectedIndexes.map(i => {
+        const proposal = proposals[i];
+        const change = prepareChange(proposal, edited[i], next);
         next = change.next;
         return { proposal, ...change };
       });
@@ -343,23 +346,38 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
       }
       await batch.commit();
       setState(next); persistLocalState(); render();
-      addMessage('assistant', `Approved and completed all ${changes.length} changes. They were saved together and recorded in AI activity history.`);
-      proposalWrap.hidden = true; proposalWrap.innerHTML = ''; pendingProposal = null;
+      const selected = new Set(selectedIndexes);
+      const remaining = proposals.filter((_, i) => !selected.has(i));
+      addMessage('assistant', `Approved and saved ${changes.length} ${changes.length === 1 ? 'record' : 'records'}. ${remaining.length ? remaining.length + ' proposal(s) remain for your review.' : 'All proposals have been handled.'}`);
+      if (remaining.length) displayProposal(remaining);
+      else { proposalWrap.hidden = true; proposalWrap.innerHTML = ''; pendingProposal = null; }
       await loadAudit();
     } catch (error) {
       try { await appendAudit({ event: 'batch_action_failed', decision: 'approved', status: 'failed', source: 'BizPilot AI Assistant', summary: error.message, error: error.message }); } catch (_) {}
-      addMessage('assistant', `I could not apply the batch: ${error.message}. The workspace was not changed by this approval.`, true);
+      addMessage('assistant', `I could not apply the selected record(s): ${error.message}. The workspace was not changed by this approval.`, true);
       await loadAudit();
     } finally { busy = false; sendButton.disabled = false; }
   }
 
-  async function rejectProposal() {
+  async function rejectProposal(index = null) {
     if (!pendingProposal || busy) return;
     const proposals = pendingProposal;
+    const selectedIndexes = index === null ? proposals.map((_, i) => i) : [index];
+    if (selectedIndexes.some(i => !proposals[i])) return;
     try {
-      await appendAudit({ event: 'proposal_batch_rejected', decision: 'rejected', status: 'rejected', source: 'BizPilot AI Assistant', summary: `${proposals.length} proposed changes rejected`, proposed: proposals.map(p => ({ operation: p.operation, entity: p.entity, fields: p.fields })) });
-      addMessage('assistant', 'All proposed changes were rejected. No business data was changed.');
-      proposalWrap.hidden = true; proposalWrap.innerHTML = ''; pendingProposal = null;
+      for (const i of selectedIndexes) {
+        const proposal = proposals[i];
+        await appendAudit({
+          event: 'proposal_rejected', decision: 'rejected', status: 'rejected', source: 'BizPilot AI Assistant',
+          operation: proposal.operation, entity: proposal.entity, summary: proposal.summary || proposal.operation,
+          proposed: proposal.fields
+        });
+      }
+      const selected = new Set(selectedIndexes);
+      const remaining = proposals.filter((_, i) => !selected.has(i));
+      addMessage('assistant', `Rejected ${selectedIndexes.length} proposed ${selectedIndexes.length === 1 ? 'record' : 'records'}. No business data was changed. ${remaining.length ? remaining.length + ' proposal(s) remain.' : ''}`);
+      if (remaining.length) displayProposal(remaining);
+      else { proposalWrap.hidden = true; proposalWrap.innerHTML = ''; pendingProposal = null; }
       await loadAudit();
     } catch (error) { addMessage('assistant', `I could not record the rejection: ${error.message}`, true); }
   }
@@ -381,6 +399,18 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
       const raw = result.response.text();
       let plan;
       try { plan = JSON.parse(raw); } catch { throw new Error('The assistant returned an unreadable response. Please try asking in a simpler way.'); }
+      const userHistory = conversationHistory.filter(message => message.role === 'user').map(message => message.text).join(' ');
+      const replyClaimsMultiple = /\b(three|3|two|2)\s+(?:separate\s+)?(?:records?|transactions?|changes?)\b/i.test(plan.reply || '');
+      const mixedPurchaseSale = /\b(?:bought|purchased|buy)\b/i.test(userHistory) && /\b(?:sold|sell|sale)\b/i.test(userHistory);
+      if (plan.kind === 'action' && Array.isArray(plan.actions) && plan.actions.length === 1 && (replyClaimsMultiple || mixedPurchaseSale)) {
+        const repairPrompt = prompt + '\n\nIMPORTANT COMPLETENESS RECHECK: Your previous response was inconsistent or incomplete. Re-read the entire user request and conversation. The user described multiple distinct transactions. Return EVERY separate purchase and sale as its own action in the actions array. Do not omit any item, do not merge records, and do not claim a count that differs from actions.length. Keep all explicit quantities, units, amounts and dates. If the details are sufficient, return all actions now; otherwise ask one focused clarification and return no actions.';
+        try {
+          const repairResult = await getModel().generateContent(image ? [repairPrompt, image] : repairPrompt);
+          const repaired = JSON.parse(repairResult.response.text());
+          if (repaired.kind === 'action' && Array.isArray(repaired.actions) && repaired.actions.length > plan.actions.length) plan = repaired;
+          else if (repaired.kind === 'clarification') plan = repaired;
+        } catch (_) { /* Keep the original safe proposal if the repair attempt fails. */ }
+      }
       conversationHistory.push({ role: 'assistant', text: JSON.stringify(plan) });
       if (conversationHistory.length > 10) conversationHistory.splice(0, conversationHistory.length - 10);
       if (plan.kind === 'action') {
@@ -420,7 +450,22 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
     await askAssistant(text, file);
   });
   proposalWrap.addEventListener('click', event => {
-    if (event.target.closest('[data-ai-approve]')) approveProposal();
+    const reviewButton = event.target.closest('[data-ai-review]');
+    if (reviewButton) {
+      const index = reviewButton.dataset.aiReview;
+      const details = document.getElementById(`aiProposalDetails_${index}`);
+      if (details) {
+        details.hidden = !details.hidden;
+        reviewButton.setAttribute('aria-expanded', String(!details.hidden));
+        reviewButton.textContent = details.hidden ? 'Review details' : 'Hide details';
+      }
+      return;
+    }
+    const approveOne = event.target.closest('[data-ai-approve-one]');
+    if (approveOne) { approveProposal(Number(approveOne.dataset.aiApproveOne)); return; }
+    const rejectOne = event.target.closest('[data-ai-reject-one]');
+    if (rejectOne) { rejectProposal(Number(rejectOne.dataset.aiRejectOne)); return; }
+    if (event.target.closest('[data-ai-approve]')) { approveProposal(); return; }
     if (event.target.closest('[data-ai-reject]')) rejectProposal();
   });
 
