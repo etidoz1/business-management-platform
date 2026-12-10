@@ -415,11 +415,13 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
       try { plan = JSON.parse(raw); } catch { throw new Error('The assistant returned an unreadable response. Please try asking in a simpler way.'); }
       const userHistory = conversationHistory.filter(message => message.role === 'user').map(message => message.text).join('\n');
       const numberedItems = (userText.match(/(?:^|\s)\d+[.)]\s+/g) || []).length;
+      const wordCounts = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20 };
+      const requestedCountMatch = userText.match(/\b(?:all\s+)?(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|\d+)\s+(?:separate\s+)?(?:records?|transactions?|proposals?|entries)\b/i);
+      const requestedCount = requestedCountMatch ? (wordCounts[requestedCountMatch[1].toLowerCase()] || Number(requestedCountMatch[1])) : 0;
       const countMatch = String(plan.reply || '').match(/\b(one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+(?:separate\s+)?(?:records?|transactions?|changes?)\b/i);
-      const wordCounts = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
       const claimedCount = countMatch ? (wordCounts[countMatch[1].toLowerCase()] || Number(countMatch[1])) : 0;
       const mixedPurchaseSale = /\b(?:bought|purchased|buy|purchase)\b/i.test(userHistory) && /\b(?:sold|sell|sale)\b/i.test(userHistory);
-      const expectedCount = numberedItems > 1 ? numberedItems : (mixedPurchaseSale ? 2 : claimedCount);
+      const expectedCount = Math.max(numberedItems, requestedCount, mixedPurchaseSale ? 2 : 0, claimedCount);
       const initialValidation = validatePlan(plan);
       const responseIncomplete = expectedCount > 1 && (plan.kind !== 'action' || !Array.isArray(plan.actions) || plan.actions.length < expectedCount || !initialValidation.proposals);
       const replyOverclaims = claimedCount > 0 && (!Array.isArray(plan.actions) || claimedCount !== plan.actions.length);
