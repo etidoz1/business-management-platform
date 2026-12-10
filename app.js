@@ -1,4 +1,5 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js';
 import { initBizPilotAssistant } from './ai-assistant.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, reload, signOut } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
@@ -13,6 +14,12 @@ const firebaseConfig = {
   measurementId: 'G-GT8KMCV3J8'
 };
 const firebaseApp = initializeApp(firebaseConfig);
+
+// App Check sends verification tokens; enforcement remains controlled in Firebase Console.
+const appCheck = initializeAppCheck(firebaseApp, {
+  provider: new ReCaptchaEnterpriseProvider('6LcVT0QuAAAAAG2lL_2CTn840oxWGdVno9bxfb74'),
+  isTokenAutoRefreshEnabled: true
+});
 const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
 let cloudReady = false;
