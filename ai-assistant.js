@@ -413,7 +413,7 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
       let plan;
       try { plan = JSON.parse(raw); } catch { throw new Error('The assistant returned an unreadable response. Please try asking in a simpler way.'); }
       const userHistory = conversationHistory.filter(message => message.role === 'user').map(message => message.text).join('\n');
-      const numberedItems = (userText.match(/(?:^|\\s)\\d+[.)]\\s+/g) || []).length;
+      const numberedItems = (userText.match(/(?:^|\s)\d+[.)]\s+/g) || []).length;
       const countMatch = String(plan.reply || '').match(/\b(one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+(?:separate\s+)?(?:records?|transactions?|changes?)\b/i);
       const wordCounts = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
       const claimedCount = countMatch ? (wordCounts[countMatch[1].toLowerCase()] || Number(countMatch[1])) : 0;
