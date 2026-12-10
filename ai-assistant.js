@@ -208,13 +208,13 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
   }
 
   function normalizeRecord(entity, fields, existing = {}) {
-    for (const [key, value] of Object.entries(fields)) if (NUMERIC_FIELDS.has(key) && (value === '' || value === null || value === undefined)) throw new Error(FIELDS[entity][key] + ' is required.');
+    for (const [key, value] of Object.entries(fields)) if (NUMERIC_FIELDS.has(key) && (value === '' || value === null || value === undefined) && !['costPrice','unitCost'].includes(key)) throw new Error(FIELDS[entity][key] + ' is required.');
     const merged = { ...existing };
     for (const key of Object.keys(FIELDS[entity])) if (Object.prototype.hasOwnProperty.call(fields, key)) merged[key] = fields[key];
     if (entity === 'product') {
       merged.name = String(merged.name || '').trim(); merged.category = String(merged.category || 'General').trim();
       merged.price = Number(merged.price); merged.stock = Number(merged.stock);
-      if (merged.costPrice !== undefined && merged.costPrice !== '') merged.costPrice = Number(merged.costPrice);
+      if (merged.costPrice === '') merged.costPrice = null; else if (merged.costPrice != null) merged.costPrice = Number(merged.costPrice);
       if (!merged.name || !Number.isFinite(merged.price) || merged.price < 0 || !Number.isFinite(merged.stock) || merged.stock < 0) throw new Error('A product needs a name, valid price and stock.');
     } else if (entity === 'order') {
       merged.customer = String(merged.customer || '').trim(); merged.total = Number(merged.total); merged.status = String(merged.status || 'Pending'); merged.date = String(merged.date || TODAY());
@@ -277,7 +277,7 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
           after.inventoryStatus = 'not_matched';
           after.inventoryNote = 'No exact product catalogue match; stock was not changed.';
         }
-        if (proposal.entity === 'sale' && Number.isFinite(Number(after.unitCost))) after.grossProfit = after.total - after.unitCost * after.quantity;
+        if (proposal.entity === 'sale' && after.unitCost != null && after.unitCost !== '' && Number.isFinite(Number(after.unitCost))) after.grossProfit = after.total - after.unitCost * after.quantity;
         next.inventoryMovements.push({
           id: makeId(), type: proposal.entity, productId: after.productId || null, itemName: after.name,
           quantity: after.quantity, unit: after.unit, date: after.date, sourceId: after.id,
