@@ -173,7 +173,7 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
       const paidMatch = part.match(/\bpaid\s+(?:the\s+)?(?:full\s+amount|in\s+full|full|(?:₦|N)\s*([\d,]+))/i);
       const paid = paidMatch ? (paidMatch[1] ? Number(paidMatch[1].replace(/,/g, '')) : total) : null;
       const counterpartyMatch = isPurchase
-        ? part.match(/\bfrom\s+(?:supplier\s+)?([A-Z][A-Za-z0-9 &'’-]*)/i)
+        ? part.match(/\bfrom\s+(?:supplier\s+)?([A-Z][A-Za-z0-9 &'’-]*?)(?=\s+and\s+paid|\s+paid|[.!;,]|$)/i)
         : part.match(/\bto\s+(?:customer\s+)?([A-Z][A-Za-z0-9 &'’-]*)/i);
       const counterparty = counterpartyMatch ? counterpartyMatch[1].trim().replace(/[.,;]+$/, '') : '';
       const entity = isPurchase ? 'purchase' : 'sale';
