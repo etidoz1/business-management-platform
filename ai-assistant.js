@@ -413,17 +413,17 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
       let plan;
       try { plan = JSON.parse(raw); } catch { throw new Error('The assistant returned an unreadable response. Please try asking in a simpler way.'); }
       const userHistory = conversationHistory.filter(message => message.role === 'user').map(message => message.text).join('\n');
-      const numberedItems = (userText.match(/(?:^|\\n)\\s*\\d+[.)]\\s+/g) || []).length;
-      const countMatch = String(plan.reply || '').match(/\\b(one|two|three|four|five|six|seven|eight|nine|ten|\\d+)\\s+(?:separate\\s+)?(?:records?|transactions?|changes?)\\b/i);
+      const numberedItems = (userText.match(/(?:^|\\s)\\d+[.)]\\s+/g) || []).length;
+      const countMatch = String(plan.reply || '').match(/\b(one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+(?:separate\s+)?(?:records?|transactions?|changes?)\b/i);
       const wordCounts = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
       const claimedCount = countMatch ? (wordCounts[countMatch[1].toLowerCase()] || Number(countMatch[1])) : 0;
-      const mixedPurchaseSale = /\\b(?:bought|purchased|buy|purchase)\\b/i.test(userHistory) && /\\b(?:sold|sell|sale)\\b/i.test(userHistory);
+      const mixedPurchaseSale = /\b(?:bought|purchased|buy|purchase)\b/i.test(userHistory) && /\b(?:sold|sell|sale)\b/i.test(userHistory);
       const expectedCount = numberedItems > 1 ? numberedItems : (mixedPurchaseSale ? 2 : claimedCount);
       const initialValidation = validatePlan(plan);
       const responseIncomplete = expectedCount > 1 && (plan.kind !== 'action' || !Array.isArray(plan.actions) || plan.actions.length < expectedCount || !initialValidation.proposals);
       const replyOverclaims = claimedCount > 0 && (!Array.isArray(plan.actions) || claimedCount !== plan.actions.length);
       if (responseIncomplete || replyOverclaims) {
-        const repairPrompt = prompt + '\\n\\nMANDATORY COMPLETENESS AND VALIDATION REPAIR: Your previous response did not produce a complete, valid action array. Re-read the full request and conversation. Count every distinct requested transaction, including each numbered line. Return exactly one action for each supported record, with correct operation/entity pairing and all required fields. Do not omit, merge, or invent transactions. The reply must state the exact number of actions in the array. If any one transaction genuinely lacks essential information, return kind=clarification with an empty actions array and ask only for the missing information. Never say transactions were prepared unless actions contains them.';
+        const repairPrompt = prompt + '\n\nMANDATORY COMPLETENESS AND VALIDATION REPAIR: Your previous response did not produce a complete, valid action array. Re-read the full request and conversation. Count every distinct requested transaction, including each numbered line. Return exactly one action for each supported record, with correct operation/entity pairing and all required fields. Do not omit, merge, or invent transactions. The reply must state the exact number of actions in the array. If any one transaction genuinely lacks essential information, return kind=clarification with an empty actions array and ask only for the missing information. Never say transactions were prepared unless actions contains them.';
         try {
           const repairResult = await getModel().generateContent(image ? [repairPrompt, image] : repairPrompt);
           const repaired = JSON.parse(repairResult.response.text());
