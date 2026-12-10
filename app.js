@@ -1,4 +1,5 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
+import { initBizPilotAssistant } from './ai-assistant.js';
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, reload, signOut } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
@@ -229,3 +230,4 @@ onAuthStateChanged(auth,async user=>{
 });
 
 setView('overview');
+initBizPilotAssistant({firebaseApp,auth,db,getState:()=>state,setState:next=>{state=next;},isCloudReady:()=>cloudReady,persistLocalState:()=>localStorage.setItem(STORE_KEY,JSON.stringify(state)),render,notify,money});

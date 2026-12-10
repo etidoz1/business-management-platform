@@ -1,0 +1,334 @@
+import { getAI, getGenerativeModel, GoogleAIBackend, Schema } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-ai.js';
+import { collection, doc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+
+const ALLOWED = {
+  create_product: 'product', update_product: 'product', delete_product: 'product',
+  create_order: 'order', update_order: 'order', delete_order: 'order',
+  create_expense: 'expense', update_expense: 'expense', delete_expense: 'expense'
+};
+const FIELDS = {
+  product: { name: 'Product name', category: 'Category', price: 'Selling price (NGN)', stock: 'Stock quantity' },
+  order: { customer: 'Customer name', total: 'Order total (NGN)', status: 'Order status', date: 'Order date' },
+  expense: { title: 'Expense description', category: 'Category', amount: 'Amount (NGN)', date: 'Expense date' }
+};
+const NUMERIC_FIELDS = new Set(['price', 'stock', 'total', 'amount']);
+const TODAY = () => new Date().toISOString().slice(0, 10);
+const clone = value => JSON.parse(JSON.stringify(value));
+const makeId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const safeText = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+
+const responseSchema = Schema.object({
+  properties: {
+    kind: Schema.enumString({ enum: ['answer', 'clarification', 'action'] }),
+    reply: Schema.string(),
+    operation: Schema.enumString({ enum: ['none', ...Object.keys(ALLOWED)] }),
+    entity: Schema.enumString({ enum: ['none', 'product', 'order', 'expense'] }),
+    recordId: Schema.string(),
+    summary: Schema.string(),
+    fields: Schema.object({
+      properties: {
+        name: Schema.string(), category: Schema.string(), price: Schema.number(), stock: Schema.number(),
+        customer: Schema.string(), total: Schema.number(), status: Schema.string(), date: Schema.string(),
+        title: Schema.string(), amount: Schema.number()
+      },
+      optionalProperties: ['name','category','price','stock','customer','total','status','date','title','amount']
+    })
+  },
+  optionalProperties: ['operation','entity','recordId','summary','fields']
+});
+
+export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setState, isCloudReady, persistLocalState, render, notify, money }) {
+  const dialog = document.getElementById('aiAssistantDialog');
+  const launch = document.getElementById('aiAssistantLaunch');
+  if (!dialog || !launch) return;
+  const chat = document.getElementById('aiChat');
+  const composer = document.getElementById('aiComposer');
+  const promptInput = document.getElementById('aiPrompt');
+  const sendButton = document.getElementById('aiSendButton');
+  const proposalWrap = document.getElementById('aiProposalWrap');
+  const auditList = document.getElementById('aiAuditList');
+  const imageInput = document.getElementById('aiImageInput');
+  const attachmentRow = document.getElementById('aiAttachmentRow');
+  const attachmentName = document.getElementById('aiAttachmentName');
+  const voiceButton = document.getElementById('aiVoiceButton');
+  let selectedImage = null;
+  let pendingProposal = null;
+  let model = null;
+  let busy = false;
+
+  function getModel() {
+    if (!model) {
+      const ai = getAI(firebaseApp, { backend: new GoogleAIBackend() });
+      model = getGenerativeModel(ai, {
+        model: 'gemini-3.5-flash-lite',
+        generationConfig: { responseMimeType: 'application/json', responseSchema, maxOutputTokens: 1200 }
+      });
+    }
+    return model;
+  }
+
+  function addMessage(role, message, isError = false) {
+    const item = document.createElement('div');
+    item.className = `ai-message ${role}${isError ? ' error' : ''}`;
+    if (role === 'assistant') {
+      const label = document.createElement('b'); label.textContent = 'BizPilot Assistant'; item.appendChild(label);
+    }
+    const p = document.createElement('p'); p.textContent = message; item.appendChild(p);
+    chat.appendChild(item); chat.scrollTop = chat.scrollHeight;
+  }
+
+  function auditCollection(uid = auth.currentUser?.uid) {
+    return collection(db, 'users', uid, 'workspace', 'main', 'aiAudit');
+  }
+
+  async function appendAudit(entry) {
+    const user = auth.currentUser;
+    if (!user || !isCloudReady()) throw new Error('Your secure workspace is not ready. Sign in again and retry.');
+    const ref = doc(auditCollection(user.uid));
+    await setDoc(ref, { ...entry, userId: user.uid, userEmail: user.email || '', createdAt: serverTimestamp() });
+    return ref.id;
+  }
+
+  async function loadAudit() {
+    const user = auth.currentUser;
+    if (!user || !isCloudReady()) { auditList.innerHTML = '<p class="muted">Sign in to view your activity history.</p>'; return; }
+    auditList.innerHTML = '<p class="muted">Loading activity…</p>';
+    try {
+      const snap = await getDocs(query(auditCollection(user.uid), orderBy('createdAt', 'desc'), limit(12)));
+      if (snap.empty) { auditList.innerHTML = '<p class="muted">No AI actions recorded yet.</p>'; return; }
+      auditList.innerHTML = snap.docs.map(d => {
+        const a = d.data();
+        const status = a.status || a.decision || 'recorded';
+        const when = a.createdAt?.toDate ? a.createdAt.toDate().toLocaleString() : 'Just recorded';
+        const label = `${a.operation || 'AI activity'}${a.entity ? ` · ${a.entity}` : ''}`;
+        return `<article class="ai-audit-entry"><div><b>${safeText(label)}</b><small>${safeText(a.summary || a.event || 'AI assistant activity')}<br>${safeText(when)}</small></div><span class="ai-audit-status ${safeText(status)}">${safeText(status)}</span></article>`;
+      }).join('');
+    } catch (error) {
+      auditList.innerHTML = `<p class="muted">Could not load history: ${safeText(error.message)}</p>`;
+    }
+  }
+
+  function workspaceContext() {
+    const s = getState();
+    return {
+      businessName: s.businessName || 'My business',
+      products: (s.products || []).slice(-50).map(({ id, name, category, price, stock }) => ({ id, name, category, price, stock })),
+      orders: (s.orders || []).slice(-50).map(({ id, customer, total, status, date }) => ({ id, customer, total, status, date })),
+      expenses: (s.expenses || []).slice(-50).map(({ id, title, category, amount, date }) => ({ id, title, category, amount, date })),
+      customerNames: [...new Set((s.orders || []).map(o => o.customer).filter(Boolean))]
+    };
+  }
+
+  function makePrompt(userText, hasImage) {
+    const context = workspaceContext();
+    return `You are BizPilot's business assistant. Interpret the user's request and return only the JSON matching the response schema.\n\nSECURITY AND AUTHORITY RULES:\n- You are a planner, never an executor. You cannot save, change, or delete anything. The user must approve a proposal in the app.\n- Never claim an action has been completed. Say it is a proposal awaiting approval.\n- Never invent business facts, IDs, prices, dates, stock, customers, or amounts. Use only the workspace context and the user's message/image. Ask a clarification if essential details are missing or a record match is ambiguous.\n- Plan at most ONE data-changing action per request.\n- For update/delete, use the exact existing record ID from the context. If no unique record matches, ask a question instead.\n- Product price means selling price per unit; stock is a quantity. Do not mistake a purchase invoice total for the selling price. If the selling price is unknown, ask.\n- Order status must be exactly Pending, Processing, Completed, or Cancelled.\n- Customers are currently derived from orders. Do not invent a separate customer record operation; explain that customer names are created through orders.\n- You may answer questions and calculate summaries from the supplied workspace data without proposing a write. Clearly say when data is missing.\n- Never propose changing authentication, passwords, permissions, audit history, payment credentials, or Firebase settings.\n\nALLOWED OPERATIONS ONLY: ${Object.keys(ALLOWED).join(', ')}.\nFor an action, set kind='action', operation to one allowed operation, entity to product/order/expense, recordId for updates/deletes, fields to only the fields to create/update, summary to a short plain-language description, and reply to a short explanation that approval is required. For a read-only answer use kind='answer' and operation='none'. If details are missing or unclear use kind='clarification' and operation='none'.\n\nCURRENT WORKSPACE DATA (authoritative; IDs must match exactly):\n${JSON.stringify(context)}\n\nUSER REQUEST:\n${userText || (hasImage ? 'Please inspect the attached image and identify whether it contains information that can be added to BizPilot. Propose a suitable product, order, or expense only when the image clearly supports it; otherwise ask a question.' : '')}\n\nIf an image is attached, inspect it as a possible receipt, invoice, product photo, or business document. Extract only clearly visible facts; never guess obscured or unreadable values.`;
+  }
+
+  async function imagePart(file) {
+    if (!file) return null;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Please attach a JPG, PNG or WebP image.');
+    if (file.size > 6 * 1024 * 1024) throw new Error('Please choose an image smaller than 6 MB.');
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('Could not read that image.')); reader.readAsDataURL(file);
+    });
+    return { type: 'inlineData', inlineData: { data: String(dataUrl).split(',')[1], mimeType: file.type } };
+  }
+
+  function getRecord(entity, id, state = getState()) {
+    const key = { product: 'products', order: 'orders', expense: 'expenses' }[entity];
+    return key ? (state[key] || []).find(item => item.id === id) : null;
+  }
+
+  function validatePlan(plan) {
+    if (!plan || plan.kind !== 'action' || !ALLOWED[plan.operation] || ALLOWED[plan.operation] !== plan.entity) return null;
+    const isCreate = plan.operation.startsWith('create_');
+    const isDelete = plan.operation.startsWith('delete_');
+    const before = isCreate ? null : getRecord(plan.entity, plan.recordId);
+    if (!isCreate && !before) return null;
+    const fields = {};
+    const allowedFields = Object.keys(FIELDS[plan.entity]);
+    for (const key of allowedFields) if (plan.fields && Object.prototype.hasOwnProperty.call(plan.fields, key)) fields[key] = plan.fields[key];
+    if (!isCreate && !isDelete && !Object.keys(fields).length) return null;
+    const required = { product: ['name','price','stock'], order: ['customer','total'], expense: ['title','category','amount'] }[plan.entity];
+    if (isCreate && required.some(key => !Object.prototype.hasOwnProperty.call(fields, key) || fields[key] === '' || fields[key] === null || fields[key] === undefined)) return null;
+    return { ...plan, fields, before: before ? clone(before) : null };
+  }
+
+  function displayProposal(proposal) {
+    pendingProposal = proposal;
+    const op = proposal.operation.replace('_', ' ');
+    const title = proposal.operation.startsWith('create_') ? 'Create' : proposal.operation.startsWith('update_') ? 'Update' : 'Delete';
+    const fieldsHtml = Object.entries(FIELDS[proposal.entity]).filter(([key]) => Object.prototype.hasOwnProperty.call(proposal.fields, key)).map(([key, label]) => {
+      const value = proposal.fields[key] ?? '';
+      const type = NUMERIC_FIELDS.has(key) ? 'number' : 'text';
+      const step = NUMERIC_FIELDS.has(key) ? ' step="any" min="0"' : '';
+      return `<div class="ai-proposal-field"><label for="aiField_${key}">${safeText(label)}</label><input id="aiField_${key}" data-ai-field="${key}" type="${type}"${step} value="${safeText(value)}"></div>`;
+    }).join('');
+    const beforeHtml = proposal.before ? `<div class="ai-before-after"><b>Current record:</b> ${safeText(JSON.stringify(proposal.before))}</div>` : '';
+    proposalWrap.innerHTML = `<div class="ai-proposal-title"><b>${safeText(title)} ${safeText(proposal.entity)}</b><span>Awaiting your approval</span></div><p>${safeText(proposal.summary || proposal.reply || `Proposed ${op}`)}. Review the details below. You can edit the proposed values before approving.</p>${beforeHtml}${fieldsHtml ? `<div class="ai-proposal-fields">${fieldsHtml}</div>` : ''}<div class="ai-proposal-actions"><button class="secondary-button" type="button" data-ai-reject>Reject</button><button class="primary-button" type="button" data-ai-approve>Approve & apply</button></div>`;
+    proposalWrap.hidden = false;
+  }
+
+  function readEditedFields(proposal) {
+    const fields = { ...proposal.fields };
+    proposalWrap.querySelectorAll('[data-ai-field]').forEach(input => {
+      const key = input.dataset.aiField;
+      const raw = input.value.trim();
+      fields[key] = NUMERIC_FIELDS.has(key) ? (raw === '' ? '' : Number(raw)) : raw;
+    });
+    return fields;
+  }
+
+  function normalizeRecord(entity, fields, existing = {}) {
+    for (const [key, value] of Object.entries(fields)) if (NUMERIC_FIELDS.has(key) && (value === '' || value === null || value === undefined)) throw new Error(FIELDS[entity][key] + ' is required.');
+    const merged = { ...existing };
+    for (const key of Object.keys(FIELDS[entity])) if (Object.prototype.hasOwnProperty.call(fields, key)) merged[key] = fields[key];
+    if (entity === 'product') {
+      merged.name = String(merged.name || '').trim(); merged.category = String(merged.category || 'General').trim();
+      merged.price = Number(merged.price); merged.stock = Number(merged.stock);
+      if (!merged.name || !Number.isFinite(merged.price) || merged.price < 0 || !Number.isInteger(merged.stock) || merged.stock < 0) throw new Error('A product needs a name, a valid non-negative price and a valid non-negative stock quantity.');
+    } else if (entity === 'order') {
+      merged.customer = String(merged.customer || '').trim(); merged.total = Number(merged.total); merged.status = String(merged.status || 'Pending'); merged.date = String(merged.date || TODAY());
+      if (!merged.customer || !Number.isFinite(merged.total) || merged.total < 0 || !['Pending','Processing','Completed','Cancelled'].includes(merged.status)) throw new Error('An order needs a customer, a valid total and a supported status.');
+    } else if (entity === 'expense') {
+      merged.title = String(merged.title || '').trim(); merged.category = String(merged.category || '').trim(); merged.amount = Number(merged.amount); merged.date = String(merged.date || TODAY());
+      if (!merged.title || !merged.category || !Number.isFinite(merged.amount) || merged.amount <= 0) throw new Error('An expense needs a description, category and amount greater than zero.');
+    }
+    return merged;
+  }
+
+  function prepareChange(proposal, fields) {
+    const next = clone(getState());
+    const key = { product: 'products', order: 'orders', expense: 'expenses' }[proposal.entity];
+    const isCreate = proposal.operation.startsWith('create_');
+    const isDelete = proposal.operation.startsWith('delete_');
+    let before = null, after = null;
+    if (isCreate) {
+      after = normalizeRecord(proposal.entity, fields);
+      after.id = makeId();
+      if (proposal.entity === 'order' && !after.date) after.date = TODAY();
+      if (proposal.entity === 'expense' && !after.date) after.date = TODAY();
+      next[key].push(after);
+    } else {
+      const index = next[key].findIndex(item => item.id === proposal.recordId);
+      if (index < 0) throw new Error('That record no longer exists. Please ask the assistant to find it again.');
+      before = next[key][index];
+      if (JSON.stringify(before) !== JSON.stringify(proposal.before)) throw new Error('This record changed after the proposal was prepared. Please ask the assistant to prepare a fresh proposal.');
+      if (isDelete) next[key].splice(index, 1);
+      else { after = normalizeRecord(proposal.entity, fields, before); after.id = before.id; next[key][index] = after; }
+    }
+    return { next, before, after };
+  }
+
+  async function approveProposal() {
+    if (!pendingProposal || busy) return;
+    const user = auth.currentUser;
+    if (!user || !isCloudReady()) return addMessage('assistant', 'Your secure workspace is not ready. Please sign in again.', true);
+    const proposal = pendingProposal;
+    const fields = readEditedFields(proposal);
+    busy = true; sendButton.disabled = true;
+    const approveButton = proposalWrap.querySelector('[data-ai-approve]'); if (approveButton) approveButton.disabled = true;
+    try {
+      const change = prepareChange(proposal, fields);
+      const batch = writeBatch(db);
+      const workspaceRef = doc(db, 'users', user.uid, 'workspace', 'main');
+      const auditRef = doc(auditCollection(user.uid));
+      batch.set(workspaceRef, { ...change.next, updatedAt: serverTimestamp() });
+      batch.set(auditRef, {
+        event: 'approved_and_executed', decision: 'approved', status: 'success', source: 'BizPilot AI Assistant',
+        operation: proposal.operation, entity: proposal.entity, recordId: proposal.recordId || change.after?.id || '',
+        summary: proposal.summary || proposal.reply, before: change.before, after: change.after,
+        userId: user.uid, userEmail: user.email || '', createdAt: serverTimestamp()
+      });
+      await batch.commit();
+      setState(change.next); persistLocalState(); render();
+      addMessage('assistant', 'Approved and completed. The change is saved to your workspace and recorded in AI activity history.');
+      proposalWrap.hidden = true; proposalWrap.innerHTML = ''; pendingProposal = null;
+      await loadAudit();
+    } catch (error) {
+      try { await appendAudit({ event: 'action_failed', decision: 'approved', status: 'failed', source: 'BizPilot AI Assistant', operation: proposal.operation, entity: proposal.entity, recordId: proposal.recordId || '', summary: proposal.summary || proposal.reply, error: error.message }); } catch (_) {}
+      addMessage('assistant', `I could not apply that change: ${error.message}. Your workspace was not changed by this approval.`, true);
+      await loadAudit();
+    } finally { busy = false; sendButton.disabled = false; }
+  }
+
+  async function rejectProposal() {
+    if (!pendingProposal || busy) return;
+    const proposal = pendingProposal;
+    try {
+      await appendAudit({ event: 'proposal_rejected', decision: 'rejected', status: 'rejected', source: 'BizPilot AI Assistant', operation: proposal.operation, entity: proposal.entity, recordId: proposal.recordId || '', summary: proposal.summary || proposal.reply, before: proposal.before, proposed: proposal.fields });
+      addMessage('assistant', 'Proposal rejected. No business data was changed. Your decision has been recorded.');
+      proposalWrap.hidden = true; proposalWrap.innerHTML = ''; pendingProposal = null;
+      await loadAudit();
+    } catch (error) { addMessage('assistant', `I could not record the rejection: ${error.message}`, true); }
+  }
+
+  async function askAssistant(userText, file) {
+    if (busy) return;
+    if (!auth.currentUser || !isCloudReady()) throw new Error('Please sign in to your BizPilot workspace first.');
+    const userMessage = userText || (file ? `Please inspect this image: ${file.name}` : '');
+    if (!userMessage && !file) throw new Error('Type a request or attach a photo first.');
+    addMessage('user', userMessage);
+    if (pendingProposal) { pendingProposal = null; proposalWrap.hidden = true; proposalWrap.innerHTML = ''; }
+    busy = true; sendButton.disabled = true; sendButton.textContent = 'Thinking…';
+    try {
+      const prompt = makePrompt(userText, Boolean(file));
+      const image = await imagePart(file);
+      const result = await getModel().generateContent(image ? [prompt, image] : prompt);
+      const raw = result.response.text();
+      let plan;
+      try { plan = JSON.parse(raw); } catch { throw new Error('The assistant returned an unreadable response. Please try asking in a simpler way.'); }
+      if (plan.kind === 'action') {
+        const proposal = validatePlan(plan);
+        if (!proposal) {
+          addMessage('assistant', plan.reply || 'I need one more detail before I can prepare a safe change. Please identify the exact record or provide the missing information.');
+        } else {
+          addMessage('assistant', plan.reply || 'I have prepared a proposal. Please review it before anything changes.');
+          displayProposal(proposal);
+        }
+      } else {
+        addMessage('assistant', plan.reply || 'I could not determine a safe next step. Please rephrase your request.');
+      }
+    } catch (error) {
+      addMessage('assistant', `I couldn't complete that request: ${error.message}`, true);
+    } finally { busy = false; sendButton.disabled = false; sendButton.textContent = 'Ask AI ↗'; }
+  }
+
+  launch.addEventListener('click', async () => {
+    if (!auth.currentUser || !isCloudReady()) return notify('Please sign in to your BizPilot workspace first.');
+    dialog.showModal(); await loadAudit(); promptInput.focus();
+  });
+  document.getElementById('aiAssistantClose').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+  document.getElementById('aiRefreshAudit').addEventListener('click', loadAudit);
+  document.getElementById('aiAttachButton').addEventListener('click', () => imageInput.click());
+  imageInput.addEventListener('change', () => {
+    selectedImage = imageInput.files?.[0] || null;
+    attachmentName.textContent = selectedImage ? selectedImage.name : '';
+    attachmentRow.hidden = !selectedImage;
+  });
+  document.getElementById('aiRemoveAttachment').addEventListener('click', () => { selectedImage = null; imageInput.value = ''; attachmentRow.hidden = true; });
+  composer.addEventListener('submit', async event => {
+    event.preventDefault(); const text = promptInput.value.trim(); const file = selectedImage;
+    if (!text && !file) return;
+    promptInput.value = ''; selectedImage = null; imageInput.value = ''; attachmentRow.hidden = true;
+    await askAssistant(text, file);
+  });
+  proposalWrap.addEventListener('click', event => {
+    if (event.target.closest('[data-ai-approve]')) approveProposal();
+    if (event.target.closest('[data-ai-reject]')) rejectProposal();
+  });
+
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (SpeechRecognition) {
+    voiceButton.hidden = false;
+    voiceButton.addEventListener('click', () => {
+      const recognition = new SpeechRecognition(); recognition.lang = navigator.language || 'en-US'; recognition.interimResults = false;
+      voiceButton.disabled = true; voiceButton.textContent = 'Listening…';
+      recognition.onresult = event => { promptInput.value = [promptInput.value, event.results[0][0].transcript].filter(Boolean).join(' ').trim(); promptInput.focus(); };
+      recognition.onerror = () => notify('Voice input was unavailable. You can type your request instead.');
+      recognition.onend = () => { voiceButton.disabled = false; voiceButton.textContent = '🎙 Voice'; };
+      recognition.start();
+    });
+  }
+}
