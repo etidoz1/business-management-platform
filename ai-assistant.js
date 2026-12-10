@@ -146,43 +146,51 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
   }
 
   function validatePlan(plan) {
-    if (!plan || plan.kind !== 'action' || !ALLOWED[plan.operation] || ALLOWED[plan.operation] !== plan.entity) return null;
-    const isCreate = plan.operation.startsWith('create_');
-    const isDelete = plan.operation.startsWith('delete_');
-    const before = isCreate ? null : getRecord(plan.entity, plan.recordId);
-    if (!isCreate && !before) return null;
-    const fields = {};
-    const allowedFields = Object.keys(FIELDS[plan.entity]);
-    for (const key of allowedFields) if (plan.fields && Object.prototype.hasOwnProperty.call(plan.fields, key)) fields[key] = plan.fields[key];
-    if (!isCreate && !isDelete && !Object.keys(fields).length) return null;
-    const required = { product: ['name','price','stock'], order: ['customer','total'], expense: ['title','category','amount'] }[plan.entity];
-    if (isCreate && required.some(key => !Object.prototype.hasOwnProperty.call(fields, key) || fields[key] === '' || fields[key] === null || fields[key] === undefined)) return null;
-    return { ...plan, fields, before: before ? clone(before) : null };
+    if (!plan || plan.kind !== 'action' || !Array.isArray(plan.actions) || !plan.actions.length || plan.actions.length > 20) return null;
+    const validated = [];
+    for (const item of plan.actions) {
+      if (!item || !ALLOWED[item.operation] || ALLOWED[item.operation] !== item.entity) return null;
+      const isCreate = item.operation.startsWith('create_');
+      const isDelete = item.operation.startsWith('delete_');
+      const before = isCreate ? null : getRecord(item.entity, item.recordId);
+      if (!isCreate && !before) return null;
+      const fields = {};
+      for (const key of Object.keys(FIELDS[item.entity])) if (item.fields && Object.prototype.hasOwnProperty.call(item.fields, key)) fields[key] = item.fields[key];
+      if (!isCreate && !isDelete && !Object.keys(fields).length) return null;
+      const required = { product: ['name','price','stock'], order: ['customer','total'], expense: ['title','category','amount'] }[item.entity];
+      if (isCreate && required.some(key => !Object.prototype.hasOwnProperty.call(fields, key) || fields[key] === '' || fields[key] === null || fields[key] === undefined)) return null;
+      validated.push({ ...item, fields, before: before ? clone(before) : null });
+    }
+    return validated;
   }
 
-  function displayProposal(proposal) {
-    pendingProposal = proposal;
-    const op = proposal.operation.replace('_', ' ');
-    const title = proposal.operation.startsWith('create_') ? 'Create' : proposal.operation.startsWith('update_') ? 'Update' : 'Delete';
-    const fieldsHtml = Object.entries(FIELDS[proposal.entity]).filter(([key]) => Object.prototype.hasOwnProperty.call(proposal.fields, key)).map(([key, label]) => {
-      const value = proposal.fields[key] ?? '';
-      const type = NUMERIC_FIELDS.has(key) ? 'number' : 'text';
-      const step = NUMERIC_FIELDS.has(key) ? ' step="any" min="0"' : '';
-      return `<div class="ai-proposal-field"><label for="aiField_${key}">${safeText(label)}</label><input id="aiField_${key}" data-ai-field="${key}" type="${type}"${step} value="${safeText(value)}"></div>`;
+  function displayProposal(proposals) {
+    pendingProposal = proposals;
+    const cards = proposals.map((proposal, index) => {
+      const title = proposal.operation.startsWith('create_') ? 'Create' : proposal.operation.startsWith('update_') ? 'Update' : 'Delete';
+      const fieldsHtml = Object.entries(FIELDS[proposal.entity]).filter(([key]) => Object.prototype.hasOwnProperty.call(proposal.fields, key)).map(([key, label]) => {
+        const value = proposal.fields[key] ?? '';
+        const type = NUMERIC_FIELDS.has(key) ? 'number' : 'text';
+        const step = NUMERIC_FIELDS.has(key) ? ' step="any" min="0"' : '';
+        return `<div class="ai-proposal-field"><label for="aiField_${index}_${key}">${safeText(label)}</label><input id="aiField_${index}_${key}" data-ai-index="${index}" data-ai-field="${key}" type="${type}"${step} value="${safeText(value)}"></div>`;
+      }).join('');
+      const beforeHtml = proposal.before ? `<div class="ai-before-after"><b>Current record:</b> ${safeText(JSON.stringify(proposal.before))}</div>` : '';
+      return `<section class="ai-proposal-card"><div class="ai-proposal-title"><b>${index + 1}. ${safeText(title)} ${safeText(proposal.entity)}</b><span>Review</span></div><p>${safeText(proposal.summary || `Proposed ${proposal.operation.replace('_', ' ')}`)}</p>${beforeHtml}${fieldsHtml ? `<div class="ai-proposal-fields">${fieldsHtml}</div>` : ''}</section>`;
     }).join('');
-    const beforeHtml = proposal.before ? `<div class="ai-before-after"><b>Current record:</b> ${safeText(JSON.stringify(proposal.before))}</div>` : '';
-    proposalWrap.innerHTML = `<div class="ai-proposal-title"><b>${safeText(title)} ${safeText(proposal.entity)}</b><span>Awaiting your approval</span></div><p>${safeText(proposal.summary || proposal.reply || `Proposed ${op}`)}. Review the details below. You can edit the proposed values before approving.</p>${beforeHtml}${fieldsHtml ? `<div class="ai-proposal-fields">${fieldsHtml}</div>` : ''}<div class="ai-proposal-actions"><button class="secondary-button" type="button" data-ai-reject>Reject</button><button class="primary-button" type="button" data-ai-approve>Approve & apply</button></div>`;
+    proposalWrap.innerHTML = `<div class="ai-proposal-title"><b>${proposals.length} proposed change(s)</b><span>Nothing is saved until approval</span></div>${cards}<div class="ai-proposal-actions"><button class="secondary-button" type="button" data-ai-reject>Reject all</button><button class="primary-button" type="button" data-ai-approve>Approve all & apply</button></div>`;
     proposalWrap.hidden = false;
   }
 
-  function readEditedFields(proposal) {
-    const fields = { ...proposal.fields };
-    proposalWrap.querySelectorAll('[data-ai-field]').forEach(input => {
-      const key = input.dataset.aiField;
-      const raw = input.value.trim();
-      fields[key] = NUMERIC_FIELDS.has(key) ? (raw === '' ? '' : Number(raw)) : raw;
+  function readEditedFields(proposals) {
+    return proposals.map((proposal, index) => {
+      const fields = { ...proposal.fields };
+      proposalWrap.querySelectorAll(`[data-ai-index="${index}"][data-ai-field]`).forEach(input => {
+        const key = input.dataset.aiField;
+        const raw = input.value.trim();
+        fields[key] = NUMERIC_FIELDS.has(key) ? (raw === '' ? '' : Number(raw)) : raw;
+      });
+      return fields;
     });
-    return fields;
   }
 
   function normalizeRecord(entity, fields, existing = {}) {
@@ -203,8 +211,8 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
     return merged;
   }
 
-  function prepareChange(proposal, fields) {
-    const next = clone(getState());
+  function prepareChange(proposal, fields, baseState = getState()) {
+    const next = clone(baseState);
     const key = { product: 'products', order: 'orders', expense: 'expenses' }[proposal.entity];
     const isCreate = proposal.operation.startsWith('create_');
     const isDelete = proposal.operation.startsWith('delete_');
@@ -212,14 +220,12 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
     if (isCreate) {
       after = normalizeRecord(proposal.entity, fields);
       after.id = makeId();
-      if (proposal.entity === 'order' && !after.date) after.date = TODAY();
-      if (proposal.entity === 'expense' && !after.date) after.date = TODAY();
       next[key].push(after);
     } else {
       const index = next[key].findIndex(item => item.id === proposal.recordId);
-      if (index < 0) throw new Error('That record no longer exists. Please ask the assistant to find it again.');
+      if (index < 0) throw new Error('A record in this batch no longer exists. Prepare a fresh proposal.');
       before = next[key][index];
-      if (JSON.stringify(before) !== JSON.stringify(proposal.before)) throw new Error('This record changed after the proposal was prepared. Please ask the assistant to prepare a fresh proposal.');
+      if (JSON.stringify(before) !== JSON.stringify(proposal.before)) throw new Error('A record in this batch changed after the proposal was prepared. Prepare a fresh proposal.');
       if (isDelete) next[key].splice(index, 1);
       else { after = normalizeRecord(proposal.entity, fields, before); after.id = before.id; next[key][index] = after; }
     }
@@ -230,40 +236,49 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
     if (!pendingProposal || busy) return;
     const user = auth.currentUser;
     if (!user || !isCloudReady()) return addMessage('assistant', 'Your secure workspace is not ready. Please sign in again.', true);
-    const proposal = pendingProposal;
-    const fields = readEditedFields(proposal);
+    const proposals = pendingProposal;
+    const edited = readEditedFields(proposals);
     busy = true; sendButton.disabled = true;
     const approveButton = proposalWrap.querySelector('[data-ai-approve]'); if (approveButton) approveButton.disabled = true;
     try {
-      const change = prepareChange(proposal, fields);
+      let next = clone(getState());
+      const changes = proposals.map((proposal, index) => {
+        const change = prepareChange(proposal, edited[index], next);
+        next = change.next;
+        return { proposal, ...change };
+      });
       const batch = writeBatch(db);
       const workspaceRef = doc(db, 'users', user.uid, 'workspace', 'main');
-      const auditRef = doc(auditCollection(user.uid));
-      batch.set(workspaceRef, { ...change.next, updatedAt: serverTimestamp() });
-      batch.set(auditRef, {
-        event: 'approved_and_executed', decision: 'approved', status: 'success', source: 'BizPilot AI Assistant',
-        operation: proposal.operation, entity: proposal.entity, recordId: proposal.recordId || change.after?.id || '',
-        summary: proposal.summary || proposal.reply, before: change.before, after: change.after,
-        userId: user.uid, userEmail: user.email || '', createdAt: serverTimestamp()
-      });
+      batch.set(workspaceRef, { ...next, updatedAt: serverTimestamp() });
+      for (const change of changes) {
+        const auditRef = doc(auditCollection(user.uid));
+        batch.set(auditRef, {
+          event: 'approved_and_executed', decision: 'approved', status: 'success', source: 'BizPilot AI Assistant',
+          operation: change.proposal.operation, entity: change.proposal.entity,
+          recordId: change.proposal.recordId || change.after?.id || '',
+          summary: change.proposal.summary || change.proposal.operation,
+          before: change.before, after: change.after, userId: user.uid,
+          userEmail: user.email || '', createdAt: serverTimestamp()
+        });
+      }
       await batch.commit();
-      setState(change.next); persistLocalState(); render();
-      addMessage('assistant', 'Approved and completed. The change is saved to your workspace and recorded in AI activity history.');
+      setState(next); persistLocalState(); render();
+      addMessage('assistant', `Approved and completed all ${changes.length} changes. They were saved together and recorded in AI activity history.`);
       proposalWrap.hidden = true; proposalWrap.innerHTML = ''; pendingProposal = null;
       await loadAudit();
     } catch (error) {
-      try { await appendAudit({ event: 'action_failed', decision: 'approved', status: 'failed', source: 'BizPilot AI Assistant', operation: proposal.operation, entity: proposal.entity, recordId: proposal.recordId || '', summary: proposal.summary || proposal.reply, error: error.message }); } catch (_) {}
-      addMessage('assistant', `I could not apply that change: ${error.message}. Your workspace was not changed by this approval.`, true);
+      try { await appendAudit({ event: 'batch_action_failed', decision: 'approved', status: 'failed', source: 'BizPilot AI Assistant', summary: error.message, error: error.message }); } catch (_) {}
+      addMessage('assistant', `I could not apply the batch: ${error.message}. The workspace was not changed by this approval.`, true);
       await loadAudit();
     } finally { busy = false; sendButton.disabled = false; }
   }
 
   async function rejectProposal() {
     if (!pendingProposal || busy) return;
-    const proposal = pendingProposal;
+    const proposals = pendingProposal;
     try {
-      await appendAudit({ event: 'proposal_rejected', decision: 'rejected', status: 'rejected', source: 'BizPilot AI Assistant', operation: proposal.operation, entity: proposal.entity, recordId: proposal.recordId || '', summary: proposal.summary || proposal.reply, before: proposal.before, proposed: proposal.fields });
-      addMessage('assistant', 'Proposal rejected. No business data was changed. Your decision has been recorded.');
+      await appendAudit({ event: 'proposal_batch_rejected', decision: 'rejected', status: 'rejected', source: 'BizPilot AI Assistant', summary: `${proposals.length} proposed changes rejected`, proposed: proposals.map(p => ({ operation: p.operation, entity: p.entity, fields: p.fields })) });
+      addMessage('assistant', 'All proposed changes were rejected. No business data was changed.');
       proposalWrap.hidden = true; proposalWrap.innerHTML = ''; pendingProposal = null;
       await loadAudit();
     } catch (error) { addMessage('assistant', `I could not record the rejection: ${error.message}`, true); }
@@ -285,12 +300,12 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
       let plan;
       try { plan = JSON.parse(raw); } catch { throw new Error('The assistant returned an unreadable response. Please try asking in a simpler way.'); }
       if (plan.kind === 'action') {
-        const proposal = validatePlan(plan);
-        if (!proposal) {
-          addMessage('assistant', plan.reply || 'I need one more detail before I can prepare a safe change. Please identify the exact record or provide the missing information.');
+        const proposals = validatePlan(plan);
+        if (!proposals) {
+          addMessage('assistant', plan.reply || 'I could not validate every proposed change. Please clarify the missing information; nothing has been saved.');
         } else {
-          addMessage('assistant', plan.reply || 'I have prepared a proposal. Please review it before anything changes.');
-          displayProposal(proposal);
+          addMessage('assistant', plan.reply || `I prepared ${proposals.length} separate proposed changes. Review them together before anything is saved.`);
+          displayProposal(proposals);
         }
       } else {
         addMessage('assistant', plan.reply || 'I could not determine a safe next step. Please rephrase your request.');
