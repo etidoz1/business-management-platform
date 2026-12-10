@@ -274,7 +274,7 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
       merged.name = String(merged.name || '').trim(); merged.category = String(merged.category || 'General').trim(); merged.unit = String(merged.unit || '').trim();
       merged.price = Number(merged.price); merged.stock = Number(merged.stock);
       if (merged.costPrice === '') merged.costPrice = null; else if (merged.costPrice != null) merged.costPrice = Number(merged.costPrice);
-      if (!merged.name || !merged.unit || !Number.isFinite(merged.price) || merged.price < 0 || !Number.isFinite(merged.stock) || merged.stock < 0) throw new Error('A product needs a name, stock unit, valid price and stock.');
+      if (!merged.name || (!existing.id && !merged.unit) || !Number.isFinite(merged.price) || merged.price < 0 || !Number.isFinite(merged.stock) || merged.stock < 0) throw new Error('A product needs a name, stock unit, valid price and stock.');
     } else if (entity === 'order') {
       merged.customer = String(merged.customer || '').trim(); merged.total = Number(merged.total); merged.status = String(merged.status || 'Pending'); merged.date = String(merged.date || TODAY());
       if (!merged.customer || !Number.isFinite(merged.total) || merged.total < 0 || !['Pending','Processing','Completed','Cancelled'].includes(merged.status)) throw new Error('An order needs a customer, a valid total and a supported status.');
