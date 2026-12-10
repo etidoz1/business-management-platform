@@ -258,7 +258,7 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
         if (product) {
           if (proposal.entity === 'purchase') {
             const previousStock = Number(product.stock || 0);
-            const previousCost = Number(product.costPrice);
+            const previousCost = product.costPrice == null || product.costPrice === '' ? NaN : Number(product.costPrice);
             product.stock = previousStock + after.quantity;
             if (previousStock === 0 || Number.isFinite(previousCost)) {
               product.costPrice = previousStock > 0 && Number.isFinite(previousCost)
@@ -270,7 +270,7 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
             if (Number(product.stock || 0) < after.quantity) throw new Error(`Not enough recorded stock for ${after.name}. Current stock: ${product.stock}. The sale was not applied. Record a purchase or correct the quantity first.`);
             product.stock = Number(product.stock || 0) - after.quantity;
             after.inventoryStatus = 'updated'; after.productId = product.id;
-            if (after.unitCost == null && Number.isFinite(Number(product.costPrice))) after.unitCost = Number(product.costPrice);
+            if (after.unitCost == null && product.costPrice != null && product.costPrice !== '' && Number.isFinite(Number(product.costPrice))) after.unitCost = Number(product.costPrice);
           }
         } else {
           after.inventoryStatus = 'not_matched';
