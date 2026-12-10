@@ -477,7 +477,13 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
         else throw error;
       }
       let plan;
-      try { plan = JSON.parse(raw); } catch { throw new Error('The assistant returned an unreadable response. Please try asking in a simpler way.'); }
+      try {
+        plan = JSON.parse(raw);
+      } catch {
+        const fallback = !file ? buildExplicitTransactionFallback(userText) : null;
+        if (fallback && validatePlan(fallback).proposals) plan = fallback;
+        else throw new Error('The assistant returned an unreadable response. Please try again shortly.');
+      }
       const userHistory = conversationHistory.filter(message => message.role === 'user').map(message => message.text).join('\n');
       const numberedItems = (userText.match(/(?:^|\s)\d+[.)]\s+/g) || []).length;
       const wordCounts = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20 };
