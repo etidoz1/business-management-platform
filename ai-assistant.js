@@ -17,12 +17,10 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const makeId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const safeText = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 
-const responseSchema = Schema.object({
+const actionSchema = Schema.object({
   properties: {
-    kind: Schema.enumString({ enum: ['answer', 'clarification', 'action'] }),
-    reply: Schema.string(),
-    operation: Schema.enumString({ enum: ['none', ...Object.keys(ALLOWED)] }),
-    entity: Schema.enumString({ enum: ['none', 'product', 'order', 'expense'] }),
+    operation: Schema.enumString({ enum: Object.keys(ALLOWED) }),
+    entity: Schema.enumString({ enum: ['product', 'order', 'expense'] }),
     recordId: Schema.string(),
     summary: Schema.string(),
     fields: Schema.object({
@@ -34,7 +32,15 @@ const responseSchema = Schema.object({
       optionalProperties: ['name','category','price','stock','customer','total','status','date','title','amount']
     })
   },
-  optionalProperties: ['operation','entity','recordId','summary','fields']
+  optionalProperties: ['recordId','summary','fields']
+});
+const responseSchema = Schema.object({
+  properties: {
+    kind: Schema.enumString({ enum: ['answer', 'clarification', 'action'] }),
+    reply: Schema.string(),
+    actions: Schema.array({ items: actionSchema })
+  },
+  optionalProperties: ['actions']
 });
 
 export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setState, isCloudReady, persistLocalState, render, notify, money }) {
@@ -121,7 +127,7 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
 
   function makePrompt(userText, hasImage) {
     const context = workspaceContext();
-    return `You are BizPilot's business assistant. Interpret the user's request and return only the JSON matching the response schema.\n\nSECURITY AND AUTHORITY RULES:\n- You are a planner, never an executor. You cannot save, change, or delete anything. The user must approve a proposal in the app.\n- Never claim an action has been completed. Say it is a proposal awaiting approval.\n- Never invent business facts, IDs, prices, dates, stock, customers, or amounts. Use only the workspace context and the user's message/image. Ask a clarification if essential details are missing or a record match is ambiguous.\n- Plan at most ONE data-changing action per request.\n- For update/delete, use the exact existing record ID from the context. If no unique record matches, ask a question instead.\n- Product price means selling price per unit; stock is a quantity. Do not mistake a purchase invoice total for the selling price. If the selling price is unknown, ask.\n- Order status must be exactly Pending, Processing, Completed, or Cancelled.\n- Customers are currently derived from orders. Do not invent a separate customer record operation; explain that customer names are created through orders.\n- You may answer questions and calculate summaries from the supplied workspace data without proposing a write. Clearly say when data is missing.\n- Never propose changing authentication, passwords, permissions, audit history, payment credentials, or Firebase settings.\n\nALLOWED OPERATIONS ONLY: ${Object.keys(ALLOWED).join(', ')}.\nFor an action, set kind='action', operation to one allowed operation, entity to product/order/expense, recordId for updates/deletes, fields to only the fields to create/update, summary to a short plain-language description, and reply to a short explanation that approval is required. For a read-only answer use kind='answer' and operation='none'. If details are missing or unclear use kind='clarification' and operation='none'.\n\nCURRENT WORKSPACE DATA (authoritative; IDs must match exactly):\n${JSON.stringify(context)}\n\nUSER REQUEST:\n${userText || (hasImage ? 'Please inspect the attached image and identify whether it contains information that can be added to BizPilot. Propose a suitable product, order, or expense only when the image clearly supports it; otherwise ask a question.' : '')}\n\nIf an image is attached, inspect it as a possible receipt, invoice, product photo, or business document. Extract only clearly visible facts; never guess obscured or unreadable values.`;
+    return `You are BizPilot's business assistant. Interpret the user's request and return only the JSON matching the response schema.\n\nSECURITY AND AUTHORITY RULES:\n- You are a planner, never an executor. You cannot save, change, or delete anything. The user must approve a proposal in the app.\n- Never claim an action has been completed. Say it is a proposal awaiting approval.\n- Never invent business facts, IDs, prices, dates, stock, customers, or amounts. Use only the workspace context and the user's message/image. Ask a clarification if essential details are missing or a record match is ambiguous.\n- Extract EVERY distinct supported business change from the message. Return one action per distinct record, preserving each item's own quantity, unit, price, date and counterparty. Never combine different items into one amount or record. If any required detail is missing for one action, return kind='clarification' and do not propose partial writes.\n- For update/delete, use the exact existing record ID from the context. If no unique record matches, ask a question instead.\n- Product price means selling price per unit; stock is a quantity. Do not mistake a purchase invoice total for the selling price. If the selling price is unknown, ask.\n- Order status must be exactly Pending, Processing, Completed, or Cancelled.\n- Customers are currently derived from orders. Do not invent a separate customer record operation; explain that customer names are created through orders.\n- You may answer questions and calculate summaries from the supplied workspace data without proposing a write. Clearly say when data is missing.\n- Never propose changing authentication, passwords, permissions, audit history, payment credentials, or Firebase settings.\n\nALLOWED OPERATIONS ONLY: ${Object.keys(ALLOWED).join(', ')}.\nFor actions, set kind='action' and populate actions with every supported action. Each action has operation, entity, recordId for updates/deletes, fields, and summary. For a clarification, return kind='clarification' and an empty actions array. For read-only answers, return kind='answer' and an empty actions array. For a read-only answer use kind='answer' and operation='none'. If details are missing or unclear use kind='clarification' and operation='none'.\n\nCURRENT WORKSPACE DATA (authoritative; IDs must match exactly):\n${JSON.stringify(context)}\n\nUSER REQUEST:\n${userText || (hasImage ? 'Please inspect the attached image and identify whether it contains information that can be added to BizPilot. Propose a suitable product, order, or expense only when the image clearly supports it; otherwise ask a question.' : '')}\n\nIf an image is attached, inspect it as a possible receipt, invoice, product photo, or business document. Extract only clearly visible facts; never guess obscured or unreadable values.`;
   }
 
   async function imagePart(file) {
