@@ -8,7 +8,7 @@ const ALLOWED = {
   create_purchase: 'purchase', create_sale: 'sale'
 };
 const FIELDS = {
-  product: { name: 'Product name', category: 'Category', price: 'Selling price (NGN)', stock: 'Stock quantity', costPrice: 'Unit cost (NGN)' },
+  product: { name: 'Product name', category: 'Category', unit: 'Stock unit', price: 'Selling price (NGN)', stock: 'Stock quantity', costPrice: 'Unit cost (NGN)' },
   order: { customer: 'Customer name', total: 'Order total (NGN)', status: 'Order status', date: 'Order date' },
   expense: { title: 'Expense description', category: 'Category', amount: 'Amount (NGN)', date: 'Expense date' },
   purchase: { name: 'Purchased item', quantity: 'Quantity', unit: 'Unit', unitCost: 'Cost per unit (NGN)', total: 'Purchase total (NGN)', supplier: 'Supplier', amountPaid: 'Amount paid (NGN)', paymentStatus: 'Payment status', date: 'Purchase date', notes: 'Notes' },
@@ -271,10 +271,10 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
     const merged = { ...existing };
     for (const key of Object.keys(FIELDS[entity])) if (Object.prototype.hasOwnProperty.call(fields, key)) merged[key] = fields[key];
     if (entity === 'product') {
-      merged.name = String(merged.name || '').trim(); merged.category = String(merged.category || 'General').trim();
+      merged.name = String(merged.name || '').trim(); merged.category = String(merged.category || 'General').trim(); merged.unit = String(merged.unit || '').trim();
       merged.price = Number(merged.price); merged.stock = Number(merged.stock);
       if (merged.costPrice === '') merged.costPrice = null; else if (merged.costPrice != null) merged.costPrice = Number(merged.costPrice);
-      if (!merged.name || !Number.isFinite(merged.price) || merged.price < 0 || !Number.isFinite(merged.stock) || merged.stock < 0) throw new Error('A product needs a name, valid price and stock.');
+      if (!merged.name || !merged.unit || !Number.isFinite(merged.price) || merged.price < 0 || !Number.isFinite(merged.stock) || merged.stock < 0) throw new Error('A product needs a name, stock unit, valid price and stock.');
     } else if (entity === 'order') {
       merged.customer = String(merged.customer || '').trim(); merged.total = Number(merged.total); merged.status = String(merged.status || 'Pending'); merged.date = String(merged.date || TODAY());
       if (!merged.customer || !Number.isFinite(merged.total) || merged.total < 0 || !['Pending','Processing','Completed','Cancelled'].includes(merged.status)) throw new Error('An order needs a customer, a valid total and a supported status.');
@@ -330,7 +330,8 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
       after = normalizeRecord(proposal.entity, fields);
       after.id = makeId();
       if (proposal.entity === 'purchase' || proposal.entity === 'sale') {
-        const product = next.products.find(p => String(p.name || '').trim().toLowerCase() === after.name.toLowerCase());
+        const sameNameProducts = next.products.filter(p => String(p.name || '').trim().toLowerCase() === after.name.toLowerCase());
+        const product = sameNameProducts.find(p => String(p.unit || '').trim().toLowerCase() === after.unit.toLowerCase());
         if (product) {
           if (proposal.entity === 'purchase') {
             const previousStock = Number(product.stock || 0);
@@ -352,6 +353,9 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
             }
             if (after.unitCost == null && product.costPrice != null && product.costPrice !== '' && Number.isFinite(Number(product.costPrice))) after.unitCost = Number(product.costPrice);
           }
+        } else if (sameNameProducts.length) {
+          after.inventoryStatus = 'unit_mismatch';
+          after.inventoryNote = 'The catalogue item name exists, but its stock unit is missing or different. Stock was not changed.';
         } else {
           after.inventoryStatus = 'not_matched';
           after.inventoryNote = 'No exact product catalogue match; stock was not changed.';
