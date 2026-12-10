@@ -168,8 +168,11 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
       const name = match[3].trim().replace(/[.,;]+$/, '');
       const total = Number(match[4].replace(/,/g, ''));
       if (!(quantity > 0 && total > 0 && name && unit)) return null;
-      const isPurchase = /\b(?:purchased|bought|purchase)\b/i.test(part);
-      const isSale = /\b(?:sold|sale)\b/i.test(part);
+      const prefix = userText.slice(0, numbered[i].index);
+      const lastPurchase = Math.max(prefix.lastIndexOf('purchased'), prefix.lastIndexOf('bought'), prefix.lastIndexOf('purchase'));
+      const lastSale = Math.max(prefix.lastIndexOf('sold'), prefix.lastIndexOf('sale'));
+      const isPurchase = lastPurchase > lastSale;
+      const isSale = lastSale > lastPurchase;
       if (isPurchase === isSale) return null;
       const paidMatch = part.match(/(?:paid|pay(?:ing)?)\s+(?:the\s+)?(?:full\s+amount|full|(?:₦|N)\s*([\d,]+))/i);
       const paid = paidMatch ? (paidMatch[1] ? Number(paidMatch[1].replace(/,/g, '')) : total) : null;
@@ -464,8 +467,15 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
     try {
       const prompt = makePrompt(userText, Boolean(file));
       const image = await imagePart(file);
-      const result = await getModel().generateContent(image ? [prompt, image] : prompt);
-      const raw = result.response.text();
+      let raw;
+      try {
+        const result = await getModel().generateContent(image ? [prompt, image] : prompt);
+        raw = result.response.text();
+      } catch (error) {
+        const fallback = !file ? buildExplicitTransactionFallback(userText) : null;
+        if (fallback && validatePlan(fallback).proposals) raw = JSON.stringify(fallback);
+        else throw error;
+      }
       let plan;
       try { plan = JSON.parse(raw); } catch { throw new Error('The assistant returned an unreadable response. Please try asking in a simpler way.'); }
       const userHistory = conversationHistory.filter(message => message.role === 'user').map(message => message.text).join('\n');
