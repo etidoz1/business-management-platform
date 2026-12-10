@@ -147,7 +147,7 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
   }
 
   function getRecord(entity, id, state = getState()) {
-    const key = { product: 'products', order: 'orders', expense: 'expenses' }[entity];
+    const key = { product: 'products', order: 'orders', expense: 'expenses', purchase: 'purchases', sale: 'sales' }[entity];
     return key ? (state[key] || []).find(item => item.id === id) : null;
   }
 
@@ -163,14 +163,21 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
       const fields = {};
       for (const key of Object.keys(FIELDS[item.entity])) if (item.fields && Object.prototype.hasOwnProperty.call(item.fields, key)) fields[key] = item.fields[key];
       if (!isCreate && !isDelete && !Object.keys(fields).length) return null;
-      const required = { product: ['name','price','stock'], order: ['customer','total'], expense: ['title','category','amount'] }[item.entity];
-      if (isCreate && required.some(key => !Object.prototype.hasOwnProperty.call(fields, key) || fields[key] === '' || fields[key] === null || fields[key] === undefined)) return null;
+      const required = {
+        product: ['name','price','stock'], order: ['customer','total'], expense: ['title','category','amount'],
+        purchase: ['name','quantity','unit'], sale: ['name','quantity','unit']
+      }[item.entity];
+      if (isCreate && required.some(key => fields[key] === '' || fields[key] === null || fields[key] === undefined)) return null;
+      if (isCreate && item.entity === 'purchase' && fields.unitCost == null && fields.total == null) return null;
+      if (isCreate && item.entity === 'sale' && fields.unitPrice == null && fields.total == null) return null;
+      for (const key of Object.keys(fields)) if (NUMERIC_FIELDS.has(key) && (!Number.isFinite(Number(fields[key])) || Number(fields[key]) < 0)) return null;
+      if (['purchase','sale'].includes(item.entity) && Number(fields.quantity) <= 0) return null;
       validated.push({ ...item, fields, before: before ? clone(before) : null });
     }
     return validated;
   }
 
-  function displayProposal(proposals) {
+    function displayProposal(proposals) {
     pendingProposal = proposals;
     const cards = proposals.map((proposal, index) => {
       const title = proposal.operation.startsWith('create_') ? 'Create' : proposal.operation.startsWith('update_') ? 'Update' : 'Delete';
@@ -206,26 +213,69 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
     if (entity === 'product') {
       merged.name = String(merged.name || '').trim(); merged.category = String(merged.category || 'General').trim();
       merged.price = Number(merged.price); merged.stock = Number(merged.stock);
-      if (!merged.name || !Number.isFinite(merged.price) || merged.price < 0 || !Number.isInteger(merged.stock) || merged.stock < 0) throw new Error('A product needs a name, a valid non-negative price and a valid non-negative stock quantity.');
+      if (merged.costPrice !== undefined && merged.costPrice !== '') merged.costPrice = Number(merged.costPrice);
+      if (!merged.name || !Number.isFinite(merged.price) || merged.price < 0 || !Number.isFinite(merged.stock) || merged.stock < 0) throw new Error('A product needs a name, valid price and stock.');
     } else if (entity === 'order') {
       merged.customer = String(merged.customer || '').trim(); merged.total = Number(merged.total); merged.status = String(merged.status || 'Pending'); merged.date = String(merged.date || TODAY());
       if (!merged.customer || !Number.isFinite(merged.total) || merged.total < 0 || !['Pending','Processing','Completed','Cancelled'].includes(merged.status)) throw new Error('An order needs a customer, a valid total and a supported status.');
     } else if (entity === 'expense') {
       merged.title = String(merged.title || '').trim(); merged.category = String(merged.category || '').trim(); merged.amount = Number(merged.amount); merged.date = String(merged.date || TODAY());
       if (!merged.title || !merged.category || !Number.isFinite(merged.amount) || merged.amount <= 0) throw new Error('An expense needs a description, category and amount greater than zero.');
+    } else if (entity === 'purchase' || entity === 'sale') {
+      merged.name = String(merged.name || '').trim(); merged.unit = String(merged.unit || '').trim();
+      merged.quantity = Number(merged.quantity); merged.date = String(merged.date || TODAY());
+      if (!merged.name || !merged.unit || !Number.isFinite(merged.quantity) || merged.quantity <= 0) throw new Error('A transaction needs an item, unit and positive quantity.');
+      if (entity === 'purchase') {
+        if (merged.unitCost != null && merged.unitCost !== '') merged.unitCost = Number(merged.unitCost);
+        if (merged.total != null && merged.total !== '') merged.total = Number(merged.total);
+        if (merged.unitCost == null && merged.total != null) merged.unitCost = merged.total / merged.quantity;
+        if (merged.total == null && merged.unitCost != null) merged.total = merged.unitCost * merged.quantity;
+        if (!Number.isFinite(merged.total) || merged.total <= 0 || !Number.isFinite(merged.unitCost) || merged.unitCost < 0) throw new Error('A purchase needs a valid total or unit cost.');
+      } else {
+        if (merged.unitPrice != null && merged.unitPrice !== '') merged.unitPrice = Number(merged.unitPrice);
+        if (merged.total != null && merged.total !== '') merged.total = Number(merged.total);
+        if (merged.unitPrice == null && merged.total != null) merged.unitPrice = merged.total / merged.quantity;
+        if (merged.total == null && merged.unitPrice != null) merged.total = merged.unitPrice * merged.quantity;
+        if (!Number.isFinite(merged.total) || merged.total <= 0 || !Number.isFinite(merged.unitPrice) || merged.unitPrice < 0) throw new Error('A sale needs a valid total or unit selling price.');
+        if (merged.unitCost != null && merged.unitCost !== '') merged.unitCost = Number(merged.unitCost);
+      }
     }
     return merged;
   }
 
-  function prepareChange(proposal, fields, baseState = getState()) {
+    function prepareChange(proposal, fields, baseState = getState()) {
     const next = clone(baseState);
-    const key = { product: 'products', order: 'orders', expense: 'expenses' }[proposal.entity];
+    next.purchases ||= []; next.sales ||= []; next.inventoryMovements ||= [];
+    const key = { product: 'products', order: 'orders', expense: 'expenses', purchase: 'purchases', sale: 'sales' }[proposal.entity];
     const isCreate = proposal.operation.startsWith('create_');
     const isDelete = proposal.operation.startsWith('delete_');
     let before = null, after = null;
     if (isCreate) {
       after = normalizeRecord(proposal.entity, fields);
       after.id = makeId();
+      if (proposal.entity === 'purchase' || proposal.entity === 'sale') {
+        const product = next.products.find(p => String(p.name || '').trim().toLowerCase() === after.name.toLowerCase());
+        if (product) {
+          if (proposal.entity === 'purchase') {
+            product.stock = Number(product.stock || 0) + after.quantity;
+            after.inventoryStatus = 'updated'; after.productId = product.id;
+          } else {
+            if (Number(product.stock || 0) < after.quantity) throw new Error(`Not enough recorded stock for ${after.name}. Current stock: ${product.stock}. The sale was not applied. Record a purchase or correct the quantity first.`);
+            product.stock = Number(product.stock || 0) - after.quantity;
+            after.inventoryStatus = 'updated'; after.productId = product.id;
+            if (after.unitCost == null && Number.isFinite(Number(product.costPrice))) after.unitCost = Number(product.costPrice);
+          }
+        } else {
+          after.inventoryStatus = 'not_matched';
+          after.inventoryNote = 'No exact product catalogue match; stock was not changed.';
+        }
+        if (proposal.entity === 'sale' && Number.isFinite(Number(after.unitCost))) after.grossProfit = after.total - after.unitCost * after.quantity;
+        next.inventoryMovements.push({
+          id: makeId(), type: proposal.entity, productId: after.productId || null, itemName: after.name,
+          quantity: after.quantity, unit: after.unit, date: after.date, sourceId: after.id,
+          stockUpdated: after.inventoryStatus === 'updated', createdAt: new Date().toISOString()
+        });
+      }
       next[key].push(after);
     } else {
       const index = next[key].findIndex(item => item.id === proposal.recordId);
@@ -238,7 +288,7 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
     return { next, before, after };
   }
 
-  async function approveProposal() {
+    async function approveProposal() {
     if (!pendingProposal || busy) return;
     const user = auth.currentUser;
     if (!user || !isCloudReady()) return addMessage('assistant', 'Your secure workspace is not ready. Please sign in again.', true);
