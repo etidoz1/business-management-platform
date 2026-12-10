@@ -153,29 +153,33 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
   }
 
   function validatePlan(plan) {
-    if (!plan || plan.kind !== 'action' || !Array.isArray(plan.actions) || !plan.actions.length || plan.actions.length > 20) return null;
+    if (!plan || plan.kind !== 'action' || !Array.isArray(plan.actions) || !plan.actions.length || plan.actions.length > 20) {
+      return { proposals: null, error: 'The assistant did not return a usable action list.' };
+    }
     const validated = [];
-    for (const item of plan.actions) {
-      if (!item || !ALLOWED[item.operation] || ALLOWED[item.operation] !== item.entity) return null;
+    for (let index = 0; index < plan.actions.length; index++) {
+      const item = plan.actions[index];
+      const fail = reason => ({ proposals: null, error: `Transaction ${index + 1}: ${reason}` });
+      if (!item || !ALLOWED[item.operation] || ALLOWED[item.operation] !== item.entity) return fail('unsupported operation or mismatched record type.');
       const isCreate = item.operation.startsWith('create_');
       const isDelete = item.operation.startsWith('delete_');
       const before = isCreate ? null : getRecord(item.entity, item.recordId);
-      if (!isCreate && !before) return null;
+      if (!isCreate && !before) return fail('the existing record could not be matched safely.');
       const fields = {};
       for (const key of Object.keys(FIELDS[item.entity])) if (item.fields && Object.prototype.hasOwnProperty.call(item.fields, key)) fields[key] = item.fields[key];
-      if (!isCreate && !isDelete && !Object.keys(fields).length) return null;
+      if (!isCreate && !isDelete && !Object.keys(fields).length) return fail('no editable fields were supplied.');
       const required = {
         product: ['name','price','stock'], order: ['customer','total'], expense: ['title','category','amount'],
         purchase: ['name','quantity','unit'], sale: ['name','quantity','unit']
       }[item.entity];
-      if (isCreate && required.some(key => fields[key] === '' || fields[key] === null || fields[key] === undefined)) return null;
-      if (isCreate && item.entity === 'purchase' && fields.unitCost == null && fields.total == null) return null;
-      if (isCreate && item.entity === 'sale' && fields.unitPrice == null && fields.total == null) return null;
-      for (const key of Object.keys(fields)) if (NUMERIC_FIELDS.has(key) && (!Number.isFinite(Number(fields[key])) || Number(fields[key]) < 0)) return null;
-      if (['purchase','sale'].includes(item.entity) && Number(fields.quantity) <= 0) return null;
+      if (isCreate && required.some(key => fields[key] === '' || fields[key] === null || fields[key] === undefined)) return fail('one or more required details are missing.');
+      if (isCreate && item.entity === 'purchase' && fields.unitCost == null && fields.total == null) return fail('purchase total or unit cost is missing.');
+      if (isCreate && item.entity === 'sale' && fields.unitPrice == null && fields.total == null) return fail('sale total or unit selling price is missing.');
+      for (const key of Object.keys(fields)) if (NUMERIC_FIELDS.has(key) && fields[key] !== null && fields[key] !== '' && (!Number.isFinite(Number(fields[key])) || Number(fields[key]) < 0)) return fail(`${FIELDS[item.entity][key] || key} is not a valid non-negative number.`);
+      if (['purchase','sale'].includes(item.entity) && Number(fields.quantity) <= 0) return fail('quantity must be greater than zero.');
       validated.push({ ...item, fields, before: before ? clone(before) : null });
     }
-    return validated;
+    return { proposals: validated, error: null };
   }
 
   function displayProposal(proposals) {
@@ -408,34 +412,51 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
       const raw = result.response.text();
       let plan;
       try { plan = JSON.parse(raw); } catch { throw new Error('The assistant returned an unreadable response. Please try asking in a simpler way.'); }
-      const userHistory = conversationHistory.filter(message => message.role === 'user').map(message => message.text).join(' ');
-      const replyClaimsMultiple = /\b(three|3|two|2)\s+(?:separate\s+)?(?:records?|transactions?|changes?)\b/i.test(plan.reply || '');
-      const mixedPurchaseSale = /\b(?:bought|purchased|buy)\b/i.test(userHistory) && /\b(?:sold|sell|sale)\b/i.test(userHistory);
-      if (plan.kind === 'action' && Array.isArray(plan.actions) && plan.actions.length === 1 && (replyClaimsMultiple || mixedPurchaseSale)) {
-        const repairPrompt = prompt + '\n\nIMPORTANT COMPLETENESS RECHECK: Your previous response was inconsistent or incomplete. Re-read the entire user request and conversation. The user described multiple distinct transactions. Return EVERY separate purchase and sale as its own action in the actions array. Do not omit any item, do not merge records, and do not claim a count that differs from actions.length. Keep all explicit quantities, units, amounts and dates. If the details are sufficient, return all actions now; otherwise ask one focused clarification and return no actions.';
+      const userHistory = conversationHistory.filter(message => message.role === 'user').map(message => message.text).join('\n');
+      const numberedItems = (userText.match(/(?:^|\\n)\\s*\\d+[.)]\\s+/g) || []).length;
+      const countMatch = String(plan.reply || '').match(/\\b(one|two|three|four|five|six|seven|eight|nine|ten|\\d+)\\s+(?:separate\\s+)?(?:records?|transactions?|changes?)\\b/i);
+      const wordCounts = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+      const claimedCount = countMatch ? (wordCounts[countMatch[1].toLowerCase()] || Number(countMatch[1])) : 0;
+      const mixedPurchaseSale = /\\b(?:bought|purchased|buy|purchase)\\b/i.test(userHistory) && /\\b(?:sold|sell|sale)\\b/i.test(userHistory);
+      const expectedCount = numberedItems > 1 ? numberedItems : (mixedPurchaseSale ? 2 : claimedCount);
+      const initialValidation = validatePlan(plan);
+      const responseIncomplete = expectedCount > 1 && (plan.kind !== 'action' || !Array.isArray(plan.actions) || plan.actions.length < expectedCount || !initialValidation.proposals);
+      const replyOverclaims = claimedCount > 0 && (!Array.isArray(plan.actions) || claimedCount !== plan.actions.length);
+      if (responseIncomplete || replyOverclaims) {
+        const repairPrompt = prompt + '\\n\\nMANDATORY COMPLETENESS AND VALIDATION REPAIR: Your previous response did not produce a complete, valid action array. Re-read the full request and conversation. Count every distinct requested transaction, including each numbered line. Return exactly one action for each supported record, with correct operation/entity pairing and all required fields. Do not omit, merge, or invent transactions. The reply must state the exact number of actions in the array. If any one transaction genuinely lacks essential information, return kind=clarification with an empty actions array and ask only for the missing information. Never say transactions were prepared unless actions contains them.';
         try {
           const repairResult = await getModel().generateContent(image ? [repairPrompt, image] : repairPrompt);
           const repaired = JSON.parse(repairResult.response.text());
-          if (repaired.kind === 'action' && Array.isArray(repaired.actions) && repaired.actions.length > plan.actions.length) plan = repaired;
-          else if (repaired.kind === 'clarification') plan = repaired;
-        } catch (_) { /* Keep the original safe proposal if the repair attempt fails. */ }
+          const repairedValidation = validatePlan(repaired);
+          const repairedComplete = repaired.kind === 'action' && repairedValidation.proposals &&
+            (expectedCount <= 1 || repaired.actions.length >= expectedCount) &&
+            (!claimedCount || claimedCount === repaired.actions.length);
+          if (repairedComplete || repaired.kind === 'clarification' || repaired.kind === 'answer') plan = repaired;
+        } catch (_) { /* The original response is retained and safely checked below. */ }
       }
-      if (plan.kind === 'action' && Array.isArray(plan.actions) && plan.actions.length === 1 && (replyClaimsMultiple || mixedPurchaseSale)) {
+      const finalValidation = validatePlan(plan);
+      if (expectedCount > 1 && (plan.kind !== 'action' || !finalValidation.proposals || plan.actions.length < expectedCount)) {
         plan = {
           kind: 'clarification',
-          reply: 'I detected multiple separate transactions but could not safely prepare every one. I have not created a partial proposal. Please send the purchases and sale as separate lines with each item, quantity, unit and total amount.',
+          reply: 'I could not safely generate every requested transaction as a complete, valid proposal. Nothing has been saved. Please try again with each transaction on its own line, including its quantity and total amount.',
+          actions: []
+        };
+      } else if (plan.kind === 'action' && !finalValidation.proposals) {
+        plan = {
+          kind: 'clarification',
+          reply: `I could not prepare the proposal because ${finalValidation.error} Nothing has been saved. Please correct that detail and try again.`,
           actions: []
         };
       }
       conversationHistory.push({ role: 'assistant', text: JSON.stringify(plan) });
       if (conversationHistory.length > 10) conversationHistory.splice(0, conversationHistory.length - 10);
       if (plan.kind === 'action') {
-        const proposals = validatePlan(plan);
-        if (!proposals) {
-          addMessage('assistant', plan.reply || 'I could not validate every proposed change. Please clarify the missing information; nothing has been saved.');
+        const validation = validatePlan(plan);
+        if (!validation.proposals) {
+          addMessage('assistant', `I could not display a safe proposal: ${validation.error} Nothing has been saved.`, true);
         } else {
-          addMessage('assistant', plan.reply || `I prepared ${proposals.length} separate proposed changes. Review them together before anything is saved.`);
-          displayProposal(proposals);
+          addMessage('assistant', `I prepared ${validation.proposals.length} separate proposed changes. Review each record below; nothing is saved until you approve it.`);
+          displayProposal(validation.proposals);
         }
       } else {
         addMessage('assistant', plan.reply || 'I could not determine a safe next step. Please rephrase your request.');
