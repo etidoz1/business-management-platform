@@ -356,7 +356,10 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
       try { await appendAudit({ event: 'batch_action_failed', decision: 'approved', status: 'failed', source: 'BizPilot AI Assistant', summary: error.message, error: error.message }); } catch (_) {}
       addMessage('assistant', `I could not apply the selected record(s): ${error.message}. The workspace was not changed by this approval.`, true);
       await loadAudit();
-    } finally { busy = false; sendButton.disabled = false; }
+    } finally {
+      busy = false; sendButton.disabled = false;
+      proposalWrap.querySelectorAll('[data-ai-approve], [data-ai-approve-one], [data-ai-reject], [data-ai-reject-one]').forEach(button => { button.disabled = false; });
+    }
   }
 
   async function rejectProposal(index = null) {
@@ -364,6 +367,8 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
     const proposals = pendingProposal;
     const selectedIndexes = index === null ? proposals.map((_, i) => i) : [index];
     if (selectedIndexes.some(i => !proposals[i])) return;
+    busy = true; sendButton.disabled = true;
+    proposalWrap.querySelectorAll('[data-ai-approve], [data-ai-approve-one], [data-ai-reject], [data-ai-reject-one]').forEach(button => { button.disabled = true; });
     try {
       for (const i of selectedIndexes) {
         const proposal = proposals[i];
@@ -380,6 +385,10 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
       else { proposalWrap.hidden = true; proposalWrap.innerHTML = ''; pendingProposal = null; }
       await loadAudit();
     } catch (error) { addMessage('assistant', `I could not record the rejection: ${error.message}`, true); }
+    finally {
+      busy = false; sendButton.disabled = false;
+      proposalWrap.querySelectorAll('[data-ai-approve], [data-ai-approve-one], [data-ai-reject], [data-ai-reject-one]').forEach(button => { button.disabled = false; });
+    }
   }
 
   async function askAssistant(userText, file) {
@@ -410,6 +419,13 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
           if (repaired.kind === 'action' && Array.isArray(repaired.actions) && repaired.actions.length > plan.actions.length) plan = repaired;
           else if (repaired.kind === 'clarification') plan = repaired;
         } catch (_) { /* Keep the original safe proposal if the repair attempt fails. */ }
+      }
+      if (plan.kind === 'action' && Array.isArray(plan.actions) && plan.actions.length === 1 && (replyClaimsMultiple || mixedPurchaseSale)) {
+        plan = {
+          kind: 'clarification',
+          reply: 'I detected multiple separate transactions but could not safely prepare every one. I have not created a partial proposal. Please send the purchases and sale as separate lines with each item, quantity, unit and total amount.',
+          actions: []
+        };
       }
       conversationHistory.push({ role: 'assistant', text: JSON.stringify(plan) });
       if (conversationHistory.length > 10) conversationHistory.splice(0, conversationHistory.length - 10);
