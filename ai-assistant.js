@@ -4,14 +4,17 @@ import { collection, doc, getDocs, limit, orderBy, query, serverTimestamp, setDo
 const ALLOWED = {
   create_product: 'product', update_product: 'product', delete_product: 'product',
   create_order: 'order', update_order: 'order', delete_order: 'order',
-  create_expense: 'expense', update_expense: 'expense', delete_expense: 'expense'
+  create_expense: 'expense', update_expense: 'expense', delete_expense: 'expense',
+  create_purchase: 'purchase', create_sale: 'sale'
 };
 const FIELDS = {
-  product: { name: 'Product name', category: 'Category', price: 'Selling price (NGN)', stock: 'Stock quantity' },
+  product: { name: 'Product name', category: 'Category', price: 'Selling price (NGN)', stock: 'Stock quantity', costPrice: 'Unit cost (NGN)' },
   order: { customer: 'Customer name', total: 'Order total (NGN)', status: 'Order status', date: 'Order date' },
-  expense: { title: 'Expense description', category: 'Category', amount: 'Amount (NGN)', date: 'Expense date' }
+  expense: { title: 'Expense description', category: 'Category', amount: 'Amount (NGN)', date: 'Expense date' },
+  purchase: { name: 'Purchased item', quantity: 'Quantity', unit: 'Unit', unitCost: 'Cost per unit (NGN)', total: 'Purchase total (NGN)', supplier: 'Supplier', date: 'Purchase date', notes: 'Notes' },
+  sale: { name: 'Sold item', quantity: 'Quantity', unit: 'Unit', unitPrice: 'Selling price per unit (NGN)', unitCost: 'Known unit cost (NGN)', total: 'Sale revenue (NGN)', customer: 'Customer', date: 'Sale date', notes: 'Notes' }
 };
-const NUMERIC_FIELDS = new Set(['price', 'stock', 'total', 'amount']);
+const NUMERIC_FIELDS = new Set(['price', 'stock', 'costPrice', 'total', 'amount', 'quantity', 'unitCost', 'unitPrice']);
 const TODAY = () => new Date().toISOString().slice(0, 10);
 const clone = value => JSON.parse(JSON.stringify(value));
 const makeId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -20,16 +23,16 @@ const safeText = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&
 const actionSchema = Schema.object({
   properties: {
     operation: Schema.enumString({ enum: Object.keys(ALLOWED) }),
-    entity: Schema.enumString({ enum: ['product', 'order', 'expense'] }),
-    recordId: Schema.string(),
-    summary: Schema.string(),
+    entity: Schema.enumString({ enum: ['product', 'order', 'expense', 'purchase', 'sale'] }),
+    recordId: Schema.string(), summary: Schema.string(),
     fields: Schema.object({
       properties: {
-        name: Schema.string(), category: Schema.string(), price: Schema.number(), stock: Schema.number(),
+        name: Schema.string(), category: Schema.string(), price: Schema.number(), stock: Schema.number(), costPrice: Schema.number(),
         customer: Schema.string(), total: Schema.number(), status: Schema.string(), date: Schema.string(),
-        title: Schema.string(), amount: Schema.number()
+        title: Schema.string(), amount: Schema.number(), quantity: Schema.number(), unit: Schema.string(),
+        unitCost: Schema.number(), unitPrice: Schema.number(), supplier: Schema.string(), notes: Schema.string()
       },
-      optionalProperties: ['name','category','price','stock','customer','total','status','date','title','amount']
+      optionalProperties: ['name','category','price','stock','costPrice','customer','total','status','date','title','amount','quantity','unit','unitCost','unitPrice','supplier','notes']
     })
   },
   optionalProperties: ['recordId','summary','fields']
