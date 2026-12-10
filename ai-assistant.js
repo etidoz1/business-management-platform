@@ -169,10 +169,17 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
       const total = Number(match[4].replace(/,/g, ''));
       if (!(quantity > 0 && total > 0 && name && unit)) return null;
       const prefix = userText.slice(0, numbered[i].index);
+      const purchaseVerb = /\\b(?:purchased|bought|purchase)\\b/i.test(part);
+      const saleVerb = /\\b(?:sold|sale)\\b/i.test(part);
       const lastPurchase = Math.max(prefix.lastIndexOf('purchased'), prefix.lastIndexOf('bought'), prefix.lastIndexOf('purchase'));
       const lastSale = Math.max(prefix.lastIndexOf('sold'), prefix.lastIndexOf('sale'));
-      const isPurchase = lastPurchase > lastSale;
-      const isSale = lastSale > lastPurchase;
+      const isPurchase = purchaseVerb || (!saleVerb && lastPurchase > lastSale);
+      const isSale = saleVerb || (!purchaseVerb && lastSale > lastPurchase);
+      if (isPurchase && isSale) return null;
+      if (isSale) {
+        const toIndex = name.toLowerCase().lastIndexOf(' to ');
+        if (toIndex >= 0) name = name.slice(0, toIndex).trim();
+      }
       if (isPurchase === isSale) return null;
       const paidMatch = part.match(/(?:paid|pay(?:ing)?)\s+(?:the\s+)?(?:full\s+amount|full|(?:₦|N)\s*([\d,]+))/i);
       const paid = paidMatch ? (paidMatch[1] ? Number(paidMatch[1].replace(/,/g, '')) : total) : null;
