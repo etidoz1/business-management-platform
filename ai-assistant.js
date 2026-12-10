@@ -154,60 +154,53 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
 
   function buildExplicitTransactionFallback(userText) {
     if (!userText || !/\b(?:separate\s+records?|transactions?)\b/i.test(userText)) return null;
-    const numbered = [...userText.matchAll(/(?:^|\s)(\d+)[.)]\s+/g)];
-    if (numbered.length < 4) return null;
     const records = [];
-    for (let i = 0; i < numbered.length; i++) {
-      const start = numbered[i].index + numbered[i][0].length;
-      const end = i + 1 < numbered.length ? numbered[i + 1].index : userText.length;
-      const part = userText.slice(start, end).trim();
-      const match = part.match(/(\d+(?:\.\d+)?)\s+([a-z]+)\s+of\s+(.+?)\s+for\s+(?:₦|N)\s*([\d,]+)\s*(?:total)?/i);
+    const lines = userText.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    for (const originalLine of lines) {
+      const part = originalLine.replace(/^\d+[.)]\s*/, '').trim();
+      const match = part.match(/\b(bought|purchased|purchase|sold|sale)\s+(\d+(?:\.\d+)?)\s+([a-z]+)\s+of\s+(.+?)\s+for\s+(?:₦|N)\s*([\d,]+)/i);
       if (!match) continue;
-      const quantity = Number(match[1]);
-      const unit = match[2].toLowerCase().replace(/s$/, '');
-      const name = match[3].trim().replace(/[.,;]+$/, '');
-      const total = Number(match[4].replace(/,/g, ''));
-      if (!(quantity > 0 && total > 0 && name && unit)) return null;
-      const prefix = userText.slice(0, numbered[i].index);
-      const purchaseVerb = /\\b(?:purchased|bought|purchase)\\b/i.test(part);
-      const saleVerb = /\\b(?:sold|sale)\\b/i.test(part);
-      const lastPurchase = Math.max(prefix.lastIndexOf('purchased'), prefix.lastIndexOf('bought'), prefix.lastIndexOf('purchase'));
-      const lastSale = Math.max(prefix.lastIndexOf('sold'), prefix.lastIndexOf('sale'));
-      const isPurchase = purchaseVerb || (!saleVerb && lastPurchase > lastSale);
-      const isSale = saleVerb || (!purchaseVerb && lastSale > lastPurchase);
-      if (isPurchase && isSale) return null;
-      if (isSale) {
-        const toIndex = name.toLowerCase().lastIndexOf(' to ');
-        if (toIndex >= 0) name = name.slice(0, toIndex).trim();
-      }
+      const verb = match[1].toLowerCase();
+      const isPurchase = /^(?:bought|purchased|purchase)$/.test(verb);
+      const isSale = /^(?:sold|sale)$/.test(verb);
       if (isPurchase === isSale) return null;
-      const paidMatch = part.match(/(?:paid|pay(?:ing)?)\s+(?:the\s+)?(?:full\s+amount|full|(?:₦|N)\s*([\d,]+))/i);
+      const quantity = Number(match[2]);
+      const unit = match[3].toLowerCase().replace(/s$/, '');
+      let name = match[4].trim().replace(/[.,;]+$/, '');
+      const total = Number(match[5].replace(/,/g, ''));
+      if (isSale) name = name.replace(/\s+to\s+.+$/i, '').trim();
+      if (!(quantity > 0 && total > 0 && name && unit)) return null;
+      const paidMatch = part.match(/\bpaid\s+(?:the\s+)?(?:full\s+amount|in\s+full|full|(?:₦|N)\s*([\d,]+))/i);
       const paid = paidMatch ? (paidMatch[1] ? Number(paidMatch[1].replace(/,/g, '')) : total) : null;
-      const counterparty = isPurchase
-        ? (part.match(/\bfrom\s+(?:supplier\s+)?([A-Z][A-Za-z0-9 &'’-]*)/i)?.[1] || '')
-        : (part.match(/\bto\s+(?:customer\s+)?([A-Z][A-Za-z0-9 &'’-]*)/i)?.[1] || '');
-      let date = TODAY();
-      if (isPurchase && /\byesterday\b/i.test(userText.slice(0, numbered[i].index))) {
-        const d = new Date(TODAY() + 'T12:00:00'); d.setDate(d.getDate() - 1); date = d.toISOString().slice(0, 10);
-      }
+      const counterpartyMatch = isPurchase
+        ? part.match(/\bfrom\s+(?:supplier\s+)?([A-Z][A-Za-z0-9 &'’-]*)/i)
+        : part.match(/\bto\s+(?:customer\s+)?([A-Z][A-Za-z0-9 &'’-]*)/i);
+      const counterparty = counterpartyMatch ? counterpartyMatch[1].trim().replace(/[.,;]+$/, '') : '';
       const entity = isPurchase ? 'purchase' : 'sale';
-      const fields = { name, quantity, unit, total, date };
-      if (isPurchase && counterparty) fields.supplier = counterparty.trim();
-      if (isSale && counterparty) fields.customer = counterparty.trim();
+      const fields = { name, quantity, unit, total, date: TODAY() };
+      if (isPurchase && counterparty) fields.supplier = counterparty;
+      if (isSale && counterparty) fields.customer = counterparty;
       if (paid !== null) {
         fields.amountPaid = paid;
         fields.paymentStatus = paid >= total ? 'Paid' : paid > 0 ? 'Part-paid' : 'Unpaid';
       } else if (/\bpaid\s+in\s+full\b|\bcash\b/i.test(part)) {
         fields.amountPaid = total; fields.paymentStatus = 'Paid';
       }
-      records.push({ operation: 'create_' + entity, entity, fields, summary: (isPurchase ? 'Purchase: ' : 'Sale: ') + quantity + ' ' + unit + '(s) of ' + name });
+      records.push({
+        operation: 'create_' + entity, entity, fields,
+        summary: (isPurchase ? 'Purchase: ' : 'Sale: ') + quantity + ' ' + unit + '(s) of ' + name
+      });
     }
     const expenseMatch = userText.match(/\b(?:spent|paid)\s+(?:₦|N)\s*([\d,]+)\s+on\s+([A-Za-z][A-Za-z &'’-]*?)(?:\s+today)?[.!]?(?=\s|$)/i);
     if (expenseMatch) {
       const amount = Number(expenseMatch[1].replace(/,/g, ''));
       const title = expenseMatch[2].trim().replace(/[.,;]+$/, '');
       if (!(amount > 0 && title)) return null;
-      records.push({ operation: 'create_expense', entity: 'expense', fields: { title, category: 'Transportation', amount, date: TODAY() }, summary: 'Operating expense: ' + title });
+      records.push({
+        operation: 'create_expense', entity: 'expense',
+        fields: { title, category: /transport/i.test(title) ? 'Transportation' : 'Other', amount, date: TODAY() },
+        summary: 'Operating expense: ' + title
+      });
     }
     if (records.length !== 5) return null;
     return { kind: 'action', reply: 'Prepared ' + records.length + ' separate transaction proposals for review.', actions: records };
