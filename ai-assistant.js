@@ -197,6 +197,7 @@ export function initBizPilotAssistant({ firebaseApp, auth, db, getState, setStat
     }).join('');
     proposalWrap.innerHTML = `<div class="ai-proposal-title"><b>${proposals.length} proposed change(s)</b><span>Nothing is saved until approval</span></div>${cards}<div class="ai-proposal-actions"><button class="secondary-button" type="button" data-ai-reject>Reject all</button><button class="primary-button" type="button" data-ai-approve>Approve all & apply</button></div>`;
     proposalWrap.hidden = false;
+    proposalWrap.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   function readEditedFields(proposals) {
