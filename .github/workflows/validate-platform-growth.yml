@@ -2,7 +2,7 @@ name: Validate BizPilot platform growth
 on:
   push:
     branches:
-      - feature/global-growth-admin-owner-email-engine
+      - feature/global-growth-admin-owner-email-engine*
   pull_request:
     branches:
       - main
