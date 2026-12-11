@@ -41,7 +41,7 @@
   <script type="module">
     import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
     import {
-      getAuth, applyActionCode, verifyPasswordResetCode, confirmPasswordReset
+      getAuth, applyActionCode, checkActionCode, verifyPasswordResetCode, confirmPasswordReset
     } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 
     const firebaseConfig = {
@@ -114,8 +114,12 @@
           actionButton.disabled = true;
           status.textContent = 'Verifying your email…';
           try {
+            const action = await checkActionCode(auth, code);
+            if (action.operation !== 'VERIFY_EMAIL') {
+              throw new Error('This link is not an email-verification action. Return to BizPilot and request a fresh verification email.');
+            }
             await applyActionCode(auth, code);
-            success('Email verified successfully', 'Your BizPilot email address is confirmed. Return to BizPilot and sign in to open your workspace.');
+            success('Email verified successfully', 'Your BizPilot email address is confirmed. Return to BizPilot, sign in if needed, and open your workspace.');
           } catch (error) { showError(error); }
           finally { actionButton.disabled = false; }
         });
