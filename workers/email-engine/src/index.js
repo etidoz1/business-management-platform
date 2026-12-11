@@ -28,10 +28,10 @@ async function discoverBusinesses(payload,env){
  const query=String(payload.query||'').trim(),country=String(payload.country||'').trim(),industry=String(payload.industry||'').trim(),model=String(payload.operatingModel||'').trim();
  if(query.length<3)throw Error('Enter a business type or search phrase.');
  const searchQuery=[query,industry,country,model,'official business contact email'].filter(Boolean).join(' ');
- const response=await fetch('https://api.tavily.com/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:env.TAVILY_API_KEY,query:searchQuery,search_depth:'basic',max_results:8,include_answer:false})});
+ const response=await fetch('https://api.tavily.com/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:env.TAVILY_API_KEY,query:searchQuery,search_depth:'basic',max_results:20,include_answer:false})});
  const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.message||'Business search provider failed.');
  const found=new Map();
- for(const item of (result.results||[]).slice(0,8)){
+ for(const item of (result.results||[]).slice(0,20)){
   let page;try{page=new URL(item.url);}catch{continue;}
   if(!['http:','https:'].includes(page.protocol)||!(await robotsAllows(page.href)))continue;
   try{
@@ -50,7 +50,7 @@ async function discoverBusinesses(payload,env){
    }
   }catch{}
  }
- return Array.from(found.values()).slice(0,25);
+ return Array.from(found.values()).slice(0,100);
 }
 
 async function allowedUid(request,env){
@@ -70,7 +70,7 @@ async function allowedUid(request,env){
  if(!roleResponse.ok)throw Error('Could not verify the current BizPilot platform role.');
  const roleData=await roleResponse.json();
  const platformRole=roleData.fields?.role?.stringValue;
- if(!['owner','admin'].includes(platformRole))throw Error('An active BizPilot owner or admin role is required to send campaigns.');
+ if(platformRole!=='owner')throw Error('Only the BizPilot platform owner can approve and send platform campaigns.');
 }
 export default {async fetch(request,env){
  const origin=request.headers.get('Origin')||'',appOrigin=env.APP_ORIGIN||'https://etidoz1.github.io',headers=cors(origin===appOrigin?origin:appOrigin);
@@ -109,6 +109,7 @@ export default {async fetch(request,env){
     const out=await res.json().catch(()=>({}));if(!res.ok)throw Error(out.message||'Resend returned '+res.status);
     sent++;await env.OPTOUTS.put(sentKey,JSON.stringify({sentAt:new Date().toISOString(),resendId:out.id||''}),{expirationTtl:691200});results.push({email,status:'sent',id:out.id||''});
    }catch(err){failed++;results.push({email,status:'failed',reason:err.message});}
+   if(recipients.indexOf(r)<recipients.length-1)await new Promise(resolve=>setTimeout(resolve,500));
   }
   return json({sent,failed,skipped,week,results},200,headers);
  }catch(err){return json({error:err.message||'Campaign failed'},400,headers);}
