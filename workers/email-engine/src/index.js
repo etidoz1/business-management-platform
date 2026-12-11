@@ -1,13 +1,30 @@
-import { createRemoteJWKSet, jwtVerify } from 'https://esm.sh/jose@5.9.6';
+let cachedKeys = null, keysFetchedAt = 0;
 const PROJECT='business-management-plat-bc26e';
 const ISSUER='https://securetoken.google.com/'+PROJECT;
-const KEYS=createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
+const KEY_URL='https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const cors=origin=>({'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, GET, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Vary':'Origin'});
 const json=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8',...headers}});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 async function tokenFor(email,secret){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);return b64(await crypto.subtle.sign('HMAC',k,new TextEncoder().encode(email.toLowerCase())));}
-async function allowedUid(request,env){const h=request.headers.get('Authorization')||'',t=h.startsWith('Bearer ')?h.slice(7):'';if(!t)throw Error('Sign in is required.');const v=await jwtVerify(t,KEYS,{issuer:ISSUER,audience:PROJECT});const ids=String(env.ALLOWED_SENDER_UIDS||'').split(',').map(x=>x.trim()).filter(Boolean);if(!v.payload.sub||!ids.includes(v.payload.sub))throw Error('This account is not authorised to send platform campaigns.');}
+function fromB64Url(s){const p=s.replace(/-/g,'+').replace(/_/g,'/');return Uint8Array.from(atob(p+'='.repeat((4-p.length%4)%4)),c=>c.charCodeAt(0));}
+async function googleKeys(){
+ if(cachedKeys&&Date.now()-keysFetchedAt<3600000)return cachedKeys;
+ const r=await fetch(KEY_URL);if(!r.ok)throw Error('Could not verify Firebase sign-in.');cachedKeys=await r.json();keysFetchedAt=Date.now();return cachedKeys;
+}
+async function allowedUid(request,env){
+ const h=request.headers.get('Authorization')||'',token=h.startsWith('Bearer ')?h.slice(7):'';
+ if(!token)throw Error('Sign in is required.');
+ const parts=token.split('.');if(parts.length!==3)throw Error('Invalid Firebase session token.');
+ const header=JSON.parse(new TextDecoder().decode(fromB64Url(parts[0]))),payload=JSON.parse(new TextDecoder().decode(fromB64Url(parts[1])));
+ const key=(await googleKeys()).keys.find(k=>k.kid===header.kid);
+ if(!key||header.alg!=='RS256')throw Error('Firebase token signing key is invalid.');
+ const cryptoKey=await crypto.subtle.importKey('jwk',key,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+ const valid=await crypto.subtle.verify('RSASSA-PKCS1-v1_5',cryptoKey,fromB64Url(parts[2]),new TextEncoder().encode(parts[0]+'.'+parts[1]));
+ if(!valid||payload.iss!==ISSUER||payload.aud!==PROJECT||!payload.sub||payload.exp<=Math.floor(Date.now()/1000))throw Error('Firebase session token is invalid or expired.');
+ const ids=String(env.ALLOWED_SENDER_UIDS||'').split(',').map(x=>x.trim()).filter(Boolean);
+ if(!ids.includes(payload.sub))throw Error('This account is not authorised to send platform campaigns.');
+}
 export default {async fetch(request,env){
  const origin=request.headers.get('Origin')||'',appOrigin=env.APP_ORIGIN||'https://etidoz1.github.io',headers=cors(origin===appOrigin?origin:appOrigin);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
