@@ -24,6 +24,12 @@ async function allowedUid(request,env){
  if(!valid||payload.iss!==ISSUER||payload.aud!==PROJECT||!payload.sub||payload.exp<=Math.floor(Date.now()/1000))throw Error('Firebase session token is invalid or expired.');
  const ids=String(env.ALLOWED_SENDER_UIDS||'').split(',').map(x=>x.trim()).filter(Boolean);
  if(!ids.includes(payload.sub))throw Error('This account is not authorised to send platform campaigns.');
+ const roleUrl='https://firestore.googleapis.com/v1/projects/'+PROJECT+'/databases/(default)/documents/platformAccess/'+encodeURIComponent(payload.sub);
+ const roleResponse=await fetch(roleUrl,{headers:{Authorization:'Bearer '+token}});
+ if(!roleResponse.ok)throw Error('Could not verify the current BizPilot platform role.');
+ const roleData=await roleResponse.json();
+ const platformRole=roleData.fields?.role?.stringValue;
+ if(!['owner','admin'].includes(platformRole))throw Error('An active BizPilot owner or admin role is required to send campaigns.');
 }
 export default {async fetch(request,env){
  const origin=request.headers.get('Origin')||'',appOrigin=env.APP_ORIGIN||'https://etidoz1.github.io',headers=cors(origin===appOrigin?origin:appOrigin);
