@@ -36,7 +36,12 @@ async function syncProfile(u){
 }
 
 function addNav(){
- const nav=$('.nav-list');if(!nav||$('[data-platform-view="owner"]'))return;
+ const nav=$('.nav-list');if(!nav)return;
+ if(!$('[data-platform-view="profile"]')){
+  const label=document.createElement('p');label.className='nav-label platform-nav-label';label.textContent='MY BUSINESS';nav.appendChild(label);
+  const b=document.createElement('button');b.className='nav-item platform-nav-item';b.type='button';b.dataset.platformView='profile';b.innerHTML='<span>▧</span> Business profile';b.addEventListener('click',()=>openView('profile'));nav.appendChild(b);
+ }
+ if(!['owner','admin'].includes(role)||$('[data-platform-view="owner"]'))return;
  const label=document.createElement('p');label.className='nav-label platform-nav-label';label.textContent='PLATFORM';nav.appendChild(label);
  [['owner','♛','Owner dashboard'],['admin','▣','Admin dashboard'],['growth','✉','Growth & email']].forEach(x=>{
   const b=document.createElement('button');b.className='nav-item platform-nav-item';b.type='button';b.dataset.platformView=x[0];b.innerHTML='<span>'+x[1]+'</span> '+x[2];b.addEventListener('click',()=>openView(x[0]));nav.appendChild(b);
@@ -66,6 +71,27 @@ function adminView(){
  if(!['owner','admin'].includes(role))return denied();
  return '<div class="stats-grid">'+stat('Businesses',profiles.length,'Registered profiles')+stat('Countries',new Set(profiles.map(p=>p.country).filter(Boolean)).size,'Countries represented')+stat('Online / hybrid',profiles.filter(p=>['Online','Both'].includes(p.operatingModel)).length,'Digital and hybrid')+stat('Offline',profiles.filter(p=>p.operatingModel==='Offline').length,'Physical businesses')+'</div>'+directory(true);
 }
+function profileView(p){
+ return '<section class="panel page-panel"><h3>Business profile</h3><p class="muted">Update the country, operating model and industry for your business. This helps BizPilot understand its international business community.</p><form id="businessProfileForm" class="growth-form">'+
+ '<div class="field"><label>Business name *</label><input name="businessName" required value="'+esc(p.businessName||'My business')+'"></div>'+
+ '<div class="field"><label>Country *</label><input name="country" required value="'+esc(p.country==='Not specified'?'':p.country||'')+'"></div>'+
+ '<div class="field"><label>Operating model *</label><select name="operatingModel" required><option value="">Choose one</option>'+['Online','Offline','Both'].map(v=>'<option '+(p.operatingModel===v?'selected':'')+'>'+v+'</option>').join('')+'</select></div>'+
+ '<div class="field"><label>Industry *</label><input name="industry" required value="'+esc(p.industry==='Not specified'?'':p.industry||'')+'"></div>'+
+ '<div class="field"><label>City / state</label><input name="city" value="'+esc(p.city||'')+'"></div>'+
+ '<div class="field"><label>Website</label><input name="website" type="url" value="'+esc(p.website||'')+'"></div>'+
+ '<div class="field"><label>Customer reach *</label><select name="reach" required><option value="">Choose one</option>'+['Local','National','International','Worldwide'].map(v=>'<option '+(p.reach===v?'selected':'')+'>'+v+'</option>').join('')+'</select></div>'+
+ '<div class="field full"><label>Account email</label><input value="'+esc(user.email||'')+'" disabled></div><div class="field full"><button class="primary-button">Save business profile</button></div></form></section>';
+}
+async function saveBusinessProfile(e){
+ e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget).entries()),w=workspace(),owner=w.owner||{};
+ const p={uid:user.uid,contactEmail:user.email||'',ownerName:owner.fullName||user.displayName||'',businessName:String(d.businessName).trim(),country:String(d.country).trim(),operatingModel:d.operatingModel,industry:String(d.industry).trim(),city:String(d.city||'').trim(),website:String(d.website||'').trim(),reach:d.reach,updatedAt:serverTimestamp()};
+ await setDoc(doc(db,'businessProfiles',user.uid),p,{merge:true});
+ w.businessName=p.businessName;w.owner={...owner,country:p.country,businessType:p.operatingModel,industry:p.industry,businessAddress:p.city,website:p.website,businessReach:p.reach};
+ localStorage.setItem(WORKSPACE_KEY,JSON.stringify(w));
+ await setDoc(doc(db,'users',user.uid,'workspace','main'),{businessName:w.businessName,owner:w.owner,updatedAt:serverTimestamp()},{merge:true});
+ note('Business profile updated.');await openView('profile');
+}
+
 async function loadProspects(){const s=await getDocs(collection(db,'users',user.uid,'growthProspects'));prospects=s.docs.map(d=>({id:d.id,...d.data()}));}
 function growthView(){
  const rows=prospects.map(p=>'<tr><td><b>'+esc(p.business)+'</b><br><small>'+esc(p.email)+'</small></td><td>'+esc(p.country||'—')+'</td><td>'+esc(p.industry||'—')+'</td><td><a href="'+esc(p.sourceUrl)+'" target="_blank" rel="noopener">Source ↗</a></td><td>'+esc(p.basis)+'</td><td>'+(p.optOut?'Opted out':'Eligible')+'</td><td><button class="text-button" data-remove="'+esc(p.id)+'">Remove</button></td></tr>').join('');
@@ -76,11 +102,12 @@ function growthView(){
  '<section class="panel-subsection"><h3>BizPilot launch announcement</h3><form id="campaignForm" class="growth-form"><div class="field full"><label>Subject *</label><input name="subject" required value="Introducing BizPilot — a clearer way to manage your business"></div><div class="field full"><label>Message *</label><textarea name="body" rows="7" required>Hello {{business}},\n\nWe’d like to introduce BizPilot, a business workspace for organising products and services, sales, purchases, customers, expenses and business performance.\n\nExplore the platform and create your workspace:\nhttps://etidoz1.github.io/business-management-platform/\n\nIf this introduction is not relevant, please use the unsubscribe link in this email.\n\nRegards,\nThe BizPilot team</textarea></div><div class="field full"><label>Email Worker URL</label><input name="endpoint" type="url" value="'+esc(endpoint)+'" placeholder="https://your-worker.workers.dev"></div><div class="field full"><label><input name="approve" type="checkbox"> I reviewed the recipients, sources, contact basis and message and approve this campaign.</label></div><div class="field full"><button class="primary-button" type="submit">Send approved campaign ('+prospects.filter(p=>!p.optOut).length+')</button></div></form><p class="growth-form-note">Requires the separately deployed Cloudflare Worker, verified Resend sender domain and owner UID allow-list. Maximum 20 recipients per request.</p></section></section>';
 }
 async function openView(view){
- if(!user)return;const titles={owner:['Owner dashboard','Platform-wide <span>owner control.</span>','Global business registrations and platform oversight.'],admin:['Admin dashboard','Platform operations <span>at a glance.</span>','Monitor registered businesses and platform activity.'],growth:['Growth & email','Find businesses. <span>Grow BizPilot.</span>','Discover prospects, prepare launch announcements and manage outreach.']};
+ if(!user)return;const titles={profile:['Business profile','Your business <span>identity.</span>','Update your country, operating model, industry and customer reach.'],owner:['Owner dashboard','Platform-wide <span>owner control.</span>','Global business registrations and platform oversight.'],admin:['Admin dashboard','Platform operations <span>at a glance.</span>','Monitor registered businesses and platform activity.'],growth:['Growth & email','Find businesses. <span>Grow BizPilot.</span>','Discover prospects, prepare launch announcements and manage outreach.']};
  activeView=view;heading(titles[view][0],titles[view][1],titles[view][2],view);const root=$('#viewRoot');root.innerHTML='<section class="panel page-panel"><p class="muted">Loading…</p></section>';
  try{
   if(view==='owner'&&role!=='owner'){root.innerHTML=denied();return;}
-  if(!['owner','admin'].includes(role)){root.innerHTML=denied();return;}
+  if(['admin','growth'].includes(view)&&!['owner','admin'].includes(role)){root.innerHTML=denied();return;}
+  if(view==='profile'){const p=await getDoc(doc(db,'businessProfiles',user.uid));root.innerHTML=profileView(p.exists()?p.data():{});$('#businessProfileForm')?.addEventListener('submit',saveBusinessProfile);return;}
   await loadProfiles();if(view==='growth')await loadProspects();
   root.innerHTML=view==='owner'?ownerView():view==='admin'?adminView():growthView();
   $('#platformRefresh')?.addEventListener('click',()=>openView(view));
@@ -116,7 +143,6 @@ onAuthStateChanged(auth,async u=>{
  user=u;if(!u||!u.emailVerified){document.querySelectorAll('[data-platform-view],.platform-nav-label').forEach(n=>n.remove());return;}
  try{
   await syncProfile(u);const a=await getDoc(doc(db,'platformAccess',u.uid));role=a.exists()?String(a.data().role||'user'):'user';
-  if(!['owner','admin'].includes(role)){document.querySelectorAll('[data-platform-view],.platform-nav-label').forEach(n=>n.remove());return;}
   addNav();
  }catch(e){role='user';note('Platform profile setup: '+e.message);}
 });
