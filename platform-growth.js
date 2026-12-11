@@ -21,7 +21,7 @@ function installRegistration(){
  '<div class="field"><label for="growthReach">Customer reach *</label><select id="growthReach" required><option value="">Choose one</option><option>Local</option><option>National</option><option>International</option><option>Worldwide</option></select></div>'+
  '<p class="growth-form-note">You can update these details later.</p>';
  form.insertBefore(wrap,$('#authSubmit'));
- $('#authModeToggle')?.addEventListener('click',()=>setTimeout(()=>{wrap.hidden=$('#authNameField')?.hidden!==false;},0));
+ const syncVisibility=()=>{wrap.hidden=$('#authNameField')?.hidden!==false;wrap.querySelectorAll('input,select').forEach(el=>el.disabled=wrap.hidden);};syncVisibility();$('#authModeToggle')?.addEventListener('click',()=>setTimeout(syncVisibility,0));
  form.addEventListener('submit',()=>{if(wrap.hidden)return;localStorage.setItem(PROFILE_DRAFT,JSON.stringify({country:$('#growthCountry').value.trim(),operatingModel:$('#growthModel').value,industry:$('#growthIndustry').value,city:$('#growthCity').value.trim(),website:$('#growthWebsite').value.trim(),reach:$('#growthReach').value}));},true);
 }
 
