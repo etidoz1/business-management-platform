@@ -303,6 +303,11 @@ async function loadUserWorkspace(user){
     state={...initialState,owner:{...initialState.owner,fullName:user.displayName||'',email:user.email||''}};
     await setDoc(workspaceRef,{...state,updatedAt:serverTimestamp()});
   }
+  // Keep the Firebase Auth profile and the workspace owner profile aligned without
+  // replacing any existing business records.
+  if(!state.owner.fullName&&user.displayName)state.owner.fullName=user.displayName;
+  if(!state.owner.email&&user.email)state.owner.email=user.email;
+  await setDoc(workspaceRef,{owner:state.owner,updatedAt:serverTimestamp()},{merge:true});
   localStorage.setItem(STORE_KEY,JSON.stringify(state));
   cloudReady=true;setView(currentView||'overview');
 }
