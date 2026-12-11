@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101828">
+  <title>Verify your BizPilot email</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#f4f7fb;color:#172033;font:16px/1.6 system-ui,-apple-system,Segoe UI,sans-serif}
+    main{width:min(100%,480px);padding:32px;border:1px solid #e4e9f0;border-radius:20px;background:#fff;box-shadow:0 16px 48px #17203312;text-align:center}
+    .mark{display:grid;place-items:center;width:54px;height:54px;margin:0 auto 18px;border-radius:16px;background:#eaf2ff;color:#2457c5;font-size:26px;font-weight:800}
+    h1{margin:0 0 10px;font-size:25px}p{color:#586579;margin:0 0 20px}.status{min-height:48px}
+    a{display:inline-block;padding:12px 20px;border-radius:10px;background:#2457c5;color:#fff;text-decoration:none;font-weight:700}
+    a:focus{outline:3px solid #9bb8ff;outline-offset:3px}
+  </style>
+</head>
+<body>
+  <main>
+    <div class="mark" aria-hidden="true">B</div>
+    <h1 id="heading">Confirming your email</h1>
+    <p class="status" id="status" role="status" aria-live="polite">Please wait while BizPilot securely verifies your email address.</p>
+    <a id="return" href="./">Return to BizPilot</a>
+  </main>
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
+    import { getAuth, applyActionCode } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
+
+    const firebaseConfig = {
+      apiKey: 'AIzaSyA6JNOHD-1xI2Te6bUPPwMVe8gTY-W3OnY',
+      authDomain: 'business-management-plat-bc26e.firebaseapp.com',
+      projectId: 'business-management-plat-bc26e',
+      storageBucket: 'business-management-plat-bc26e.firebasestorage.app',
+      messagingSenderId: '888712036408',
+      appId: '1:888712036408:web:12fd645d5038d28b4466cd',
+      measurementId: 'G-GT8KMCV3J8'
+    };
+    const appUrl = new URL('./', window.location.href);
+    document.querySelector('#return').href = appUrl.href;
+    const heading = document.querySelector('#heading');
+    const status = document.querySelector('#status');
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get('mode');
+    const code = params.get('oobCode');
+
+    try {
+      if (mode !== 'verifyEmail' || !code) {
+        throw new Error('This verification link is incomplete. Request a new verification email from BizPilot.');
+      }
+      const auth = getAuth(initializeApp(firebaseConfig));
+      await applyActionCode(auth, code);
+      heading.textContent = 'Email verified successfully';
+      status.textContent = 'Your BizPilot email address is confirmed. Return to BizPilot and tap “I have verified my email” to open your workspace.';
+      document.querySelector('.mark').textContent = '✓';
+      // Remove the one-time code from the visible browser address after successful use.
+      window.history.replaceState({}, document.title, window.location.pathname + '?verified=1');
+    } catch (error) {
+      heading.textContent = 'We could not verify this link';
+      const messages = {
+        'auth/expired-action-code': 'This verification link has expired. Request a new verification email and use the newest link.',
+        'auth/invalid-action-code': 'This verification link is invalid or has already been used. Request a fresh link.',
+        'auth/user-disabled': 'This BizPilot account is disabled. Contact the platform owner.',
+        'auth/user-not-found': 'The account for this verification link could not be found.'
+      };
+      status.textContent = messages[error.code] || error.message || 'Verification failed. Return to BizPilot and request a new verification email.';
+    }
+  </script>
+</body>
+</html>
