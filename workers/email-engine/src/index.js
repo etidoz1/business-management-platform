@@ -50,7 +50,7 @@ async function discoverBusinesses(payload,env){
    }
   }catch{}
  }
- return Array.from(found.values()).slice(0,100);
+ return Array.from(found.values()).slice(0,200);
 }
 
 async function allowedUid(request,env){
