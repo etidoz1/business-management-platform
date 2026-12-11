@@ -278,12 +278,19 @@ authForm.addEventListener('submit',async event=>{
     if(authMode==='register'){
       const credential=await createUserWithEmailAndPassword(auth,email,password);
       try{await updateProfile(credential.user,{displayName:fullName});}catch(profileError){console.warn('Profile name could not be saved yet:',profileError);}
+      let registrationNotice='Your BizPilot account has been created. A verification email has been sent to '+email+'. Open the newest email, confirm your address, then sign in.';
       try{
         await sendEmailVerification(credential.user);
-        showVerification(credential.user,'Your BizPilot account has been created. A verification email has been sent to '+email+'. Open the newest email and follow its verification instructions.');
       }catch(sendError){
-        showVerification(credential.user,'Your account was created, but Firebase could not send the verification email: '+authErrorMessage(sendError)+' Use Resend verification email below when sending is available.');
+        registrationNotice='Your account was created, but Firebase could not send the verification email: '+authErrorMessage(sendError)+' Sign in and use Resend verification email.';
       }
+      // Match the stable AgentCoPilot flow: end the new session after registration.
+      // The user signs in after confirming the address; unverified sign-ins are
+      // still caught by the auth-state listener and shown the verification panel.
+      await signOut(auth);
+      setAuthMode('login');
+      authEmail.value=email;
+      authMessage.textContent=registrationNotice;
     }else{
       await signInWithEmailAndPassword(auth,email,password);
     }
