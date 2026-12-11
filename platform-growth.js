@@ -130,6 +130,7 @@ async function openView(view){
   root.innerHTML=view==='owner'?ownerView():view==='admin'?adminView():growthView();if(view==='owner')bindAdminControls();
   $('#platformRefresh')?.addEventListener('click',()=>openView(view));
   $('#discoveryForm')?.addEventListener('submit',discoverBusinesses);
+  root.querySelectorAll('[data-save-candidate]').forEach(b=>b.addEventListener('click',()=>saveCandidate(Number(b.dataset.saveCandidate))));
   $('#prospectForm')?.addEventListener('submit',saveProspect);
   $('#campaignForm')?.addEventListener('submit',sendCampaign);
   root.querySelectorAll('[data-remove]').forEach(b=>b.addEventListener('click',async()=>{await deleteDoc(doc(db,'users',user.uid,'growthProspects',b.dataset.remove));await loadProspects();root.innerHTML=growthView();bindGrowth();note('Prospect removed.');}));
