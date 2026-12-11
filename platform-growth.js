@@ -30,8 +30,7 @@ async function syncProfile(u){
  let draft={};try{draft=JSON.parse(localStorage.getItem(PROFILE_DRAFT)||'{}')}catch{}
  const w=workspace(), owner=w.owner||{};
  const base={uid:u.uid,contactEmail:u.email||'',ownerName:owner.fullName||u.displayName||'',businessName:w.businessName||'My business',country:owner.country||'Not specified',operatingModel:owner.businessType||'Not specified',industry:owner.industry||'Not specified',city:owner.businessAddress||'',website:owner.website||'',reach:owner.businessReach||'Not specified'};
- const data={...base,...(snap.exists()?{}:draft),updatedAt:serverTimestamp()};
- if(!snap.exists())data.createdAt=serverTimestamp();
+ const data=snap.exists()?{uid:u.uid,contactEmail:u.email||'',ownerName:owner.fullName||u.displayName||'',businessName:w.businessName||'My business',updatedAt:serverTimestamp()}:{...base,...draft,createdAt:serverTimestamp(),updatedAt:serverTimestamp()};
  if(Object.keys(draft).length){Object.assign(data,draft);localStorage.removeItem(PROFILE_DRAFT);}
  await setDoc(ref,data,{merge:true});
 }
