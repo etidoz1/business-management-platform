@@ -1,16 +1,39 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Each signed-in user can access only their own workspace documents.
-    match /users/{userId}/workspace/{documentId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    function signedIn() { return request.auth != null; }
+    function role() {
+      return signedIn()
+        ? get(/databases/$(database)/documents/platformAccess/$(request.auth.uid)).data.role
+        : null;
     }
-    // AI audit history is append-only: users may read/create their own entries, never edit or delete them.
+    function isOwner() { return role() == 'owner'; }
+    function isStaff() { return role() in ['owner', 'admin']; }
+
+    // Platform roles can only be provisioned or changed by the existing owner.
+    match /platformAccess/{userId} {
+      allow get: if signedIn() && (request.auth.uid == userId || isOwner());
+      allow list: if isOwner();
+      allow create, update, delete: if isOwner();
+    }
+    // Business profile is editable by its owner and visible to platform staff.
+    match /businessProfiles/{userId} {
+      allow create, update: if signedIn() && request.auth.uid == userId;
+      allow get: if signedIn() && (request.auth.uid == userId || isStaff());
+      allow list: if isStaff();
+      allow delete: if isOwner();
+    }
+    match /users/{userId}/workspace/{documentId} {
+      allow read: if signedIn() && (request.auth.uid == userId || isStaff());
+      allow write: if signedIn() && (request.auth.uid == userId || isOwner());
+    }
     match /users/{userId}/workspace/{documentId}/aiAudit/{entryId} {
-      allow read, create: if request.auth != null && request.auth.uid == userId;
+      allow read, create: if signedIn() && (request.auth.uid == userId || isOwner());
       allow update, delete: if false;
     }
-    // Deny all other reads and writes by default.
+    match /users/{userId}/growthProspects/{prospectId} {
+      allow read, write: if signedIn() && (request.auth.uid == userId || isOwner());
+    }
     match /{document=**} {
       allow read, write: if false;
     }
