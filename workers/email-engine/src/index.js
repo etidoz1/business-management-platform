@@ -6,6 +6,8 @@ const cors=origin=>({'Access-Control-Allow-Origin':origin,'Access-Control-Allow-
 const json=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8',...headers}});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+async function weeklyKey(email){const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(email.toLowerCase()));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');}
+function isoWeekKey(date=new Date()){const d=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate()));d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));const year=d.getUTCFullYear(),yearStart=new Date(Date.UTC(year,0,1));const week=Math.ceil((((d-yearStart)/86400000)+1)/7);return year+'-W'+String(week).padStart(2,'0');}
 async function tokenFor(email,secret){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);return b64(await crypto.subtle.sign('HMAC',k,new TextEncoder().encode(email.toLowerCase())));}
 function fromB64Url(s){const p=s.replace(/-/g,'+').replace(/_/g,'/');return Uint8Array.from(atob(p+'='.repeat((4-p.length%4)%4)),c=>c.charCodeAt(0));}
 async function googleKeys(){
@@ -93,20 +95,21 @@ export default {async fetch(request,env){
   if(!env.RESEND_API_KEY||!env.FROM_EMAIL||!env.OPTOUT_SECRET||!env.OPTOUTS)throw Error('Configure Resend, sender identity, opt-out secret and the OPTOUTS KV binding.');
   const p=await request.json(),subject=String(p.subject||'').trim(),body=String(p.body||'').trim(),recipients=Array.isArray(p.recipients)?p.recipients:[];
   if(!subject||!body||!recipients.length||recipients.length>20)throw Error('Provide a subject, message and 1–20 recipients.');
-  let sent=0,failed=0;const results=[];
+  let sent=0,failed=0,skipped=0;const results=[],week=isoWeekKey();
   for(const r of recipients){
    const email=String(r.email||'').trim().toLowerCase(),business=String(r.business||'business').trim(),source=String(r.sourceUrl||''),basis=String(r.basis||'');
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!source.startsWith('https://')||!basis){failed++;results.push({email,status:'skipped',reason:'Missing valid source URL or contact basis'});continue;}
-   if(await env.OPTOUTS.get(email)){failed++;results.push({email,status:'skipped',reason:'Previously unsubscribed'});continue;}
+   if(await env.OPTOUTS.get(email)){skipped++;results.push({email,status:'skipped',reason:'Previously unsubscribed'});continue;}
+   const sentKey='sent:'+week+':'+await weeklyKey(email);if(await env.OPTOUTS.get(sentKey)){skipped++;results.push({email,status:'skipped',reason:'Already contacted this week'});continue;}
    const token=await tokenFor(email,env.OPTOUT_SECRET),unsub=url.origin+'/unsubscribe?email='+encodeURIComponent(email)+'&token='+encodeURIComponent(token);
    const personalised=body.replaceAll('{{business}}',business);
    const html='<div style="font-family:Arial,sans-serif;line-height:1.6;white-space:pre-wrap">'+esc(personalised)+'</div><hr><p style="font:12px Arial;color:#667085">You are receiving this business introduction because your business contact address was published for business enquiries. <a href="'+esc(unsub)+'">Unsubscribe</a>.</p>';
    try{
     const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.FROM_NAME?env.FROM_NAME+' <'+env.FROM_EMAIL+'>':env.FROM_EMAIL,to:[email],subject,html,headers:{'List-Unsubscribe':'<'+unsub+'>'}})});
     const out=await res.json().catch(()=>({}));if(!res.ok)throw Error(out.message||'Resend returned '+res.status);
-    sent++;results.push({email,status:'sent',id:out.id||''});
+    sent++;await env.OPTOUTS.put(sentKey,JSON.stringify({sentAt:new Date().toISOString(),resendId:out.id||''}),{expirationTtl:691200});results.push({email,status:'sent',id:out.id||''});
    }catch(err){failed++;results.push({email,status:'failed',reason:err.message});}
   }
-  return json({sent,failed,results},200,headers);
+  return json({sent,failed,skipped,week,results},200,headers);
  }catch(err){return json({error:err.message||'Campaign failed'},400,headers);}
 }};
