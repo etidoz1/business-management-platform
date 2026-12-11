@@ -27,6 +27,19 @@ service cloud.firestore {
       allow delete: if isOwner();
     }
 
+    // Atomic weekly outreach locks; only the signed-in owner account can create/read/delete its own hashed recipient records.
+    match /users/{userId}/emailOutreach/{entryId} {
+      allow get, list: if signedIn() && request.auth.uid == userId;
+      allow create: if signedIn() && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['week', 'emailHash', 'status', 'createdAt'])
+        && request.resource.data.week is string
+        && request.resource.data.emailHash is string
+        && request.resource.data.status == 'sending';
+      allow update: if signedIn() && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'sentAt']);
+      allow delete: if signedIn() && request.auth.uid == userId;
+    }
+
     match /users/{userId}/workspace/{documentId} {
       allow read, write: if signedIn() && request.auth.uid == userId;
     }
