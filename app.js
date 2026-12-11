@@ -5,7 +5,7 @@ import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWith
 import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
 const firebaseConfig = {
-  apiKey: 'AIzaSyA6JNOHD-1xI2Te6bUPPwMVe8gTY-W3OnY',
+  apiKey: 'AIzaSyB1cF4KZeAfqscsjmdYfuMOLQRCjoXUQOY',
   authDomain: 'business-management-plat-bc26e.firebaseapp.com',
   projectId: 'business-management-plat-bc26e',
   storageBucket: 'business-management-plat-bc26e.firebasestorage.app',
