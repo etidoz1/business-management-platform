@@ -43,7 +43,7 @@ function addNav(){
  }
  if(!['owner','admin'].includes(role)||$('[data-platform-view="owner"]'))return;
  const label=document.createElement('p');label.className='nav-label platform-nav-label';label.textContent='PLATFORM';nav.appendChild(label);
- [['owner','♛','Owner dashboard'],['admin','▣','Admin dashboard'],['growth','✉','Growth & email']].forEach(x=>{
+ const items=[];if(role==='owner')items.push(['owner','♛','Owner dashboard']);items.push(['admin','▣','Admin dashboard'],['growth','✉','Growth & email']);items.forEach(x=>{
   const b=document.createElement('button');b.className='nav-item platform-nav-item';b.type='button';b.dataset.platformView=x[0];b.innerHTML='<span>'+x[1]+'</span> '+x[2];b.addEventListener('click',()=>openView(x[0]));nav.appendChild(b);
  });
 }
