@@ -71,6 +71,25 @@ async function allowedUid(request,env){
  const roleData=await roleResponse.json();
  const platformRole=roleData.fields?.role?.stringValue;
  if(platformRole!=='owner')throw Error('Only the BizPilot platform owner can approve and send platform campaigns.');
+ return {uid:payload.sub,token};
+}
+async function claimWeeklyContact(uid,token,email,week){
+ const hash=await weeklyKey(email),documentId=week+'_'+hash;
+ const endpoint='https://firestore.googleapis.com/v1/projects/'+PROJECT+'/databases/(default)/documents/users/'+encodeURIComponent(uid)+'/emailOutreach?documentId='+documentId;
+ const response=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({fields:{week:{stringValue:week},emailHash:{stringValue:hash},status:{stringValue:'sending'},createdAt:{timestampValue:new Date().toISOString()}}})});
+ if(response.status===409)return false;
+ if(!response.ok)throw Error('Could not safely record the weekly recipient lock in Firestore. Publish the updated Firestore rules and retry.');
+ return true;
+}
+async function releaseWeeklyContact(uid,token,email,week){
+ const hash=await weeklyKey(email),documentId=week+'_'+hash;
+ const endpoint='https://firestore.googleapis.com/v1/projects/'+PROJECT+'/databases/(default)/documents/users/'+encodeURIComponent(uid)+'/emailOutreach/'+documentId;
+ await fetch(endpoint,{method:'DELETE',headers:{Authorization:'Bearer '+token}});
+}
+async function markWeeklyContactSent(uid,token,email,week){
+ const hash=await weeklyKey(email),documentId=week+'_'+hash;
+ const endpoint='https://firestore.googleapis.com/v1/projects/'+PROJECT+'/databases/(default)/documents/users/'+encodeURIComponent(uid)+'/emailOutreach/'+documentId+'?updateMask.fieldPaths=status&updateMask.fieldPaths=sentAt';
+ await fetch(endpoint,{method:'PATCH',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({fields:{status:{stringValue:'sent'},sentAt:{timestampValue:new Date().toISOString()}}})});
 }
 export default {async fetch(request,env){
  const origin=request.headers.get('Origin')||'',appOrigin=env.APP_ORIGIN||'https://etidoz1.github.io',headers=cors(origin===appOrigin?origin:appOrigin);
@@ -86,7 +105,7 @@ export default {async fetch(request,env){
  }
  if(request.method!=='POST'||!['/send-campaign','/discover'].includes(url.pathname))return json({error:'Not found'},404,headers);
  try{
-  await allowedUid(request,env);
+  const sender=await allowedUid(request,env);
   if(url.pathname==='/discover'){
    const payload=await request.json();
    const candidates=await discoverBusinesses(payload,env);
@@ -100,15 +119,15 @@ export default {async fetch(request,env){
    const email=String(r.email||'').trim().toLowerCase(),business=String(r.business||'business').trim(),source=String(r.sourceUrl||''),basis=String(r.basis||'');
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!source.startsWith('https://')||!basis){failed++;results.push({email,status:'skipped',reason:'Missing valid source URL or contact basis'});continue;}
    if(await env.OPTOUTS.get(email)){skipped++;results.push({email,status:'skipped',reason:'Previously unsubscribed'});continue;}
-   const sentKey='sent:'+week+':'+await weeklyKey(email);if(await env.OPTOUTS.get(sentKey)){skipped++;results.push({email,status:'skipped',reason:'Already contacted this week'});continue;}
+   const claimed=await claimWeeklyContact(sender.uid,sender.token,email,week);if(!claimed){skipped++;results.push({email,status:'skipped',reason:'Already contacted this week'});continue;}
    const token=await tokenFor(email,env.OPTOUT_SECRET),unsub=url.origin+'/unsubscribe?email='+encodeURIComponent(email)+'&token='+encodeURIComponent(token);
    const personalised=body.replaceAll('{{business}}',business);
    const html='<div style="font-family:Arial,sans-serif;line-height:1.6;white-space:pre-wrap">'+esc(personalised)+'</div><hr><p style="font:12px Arial;color:#667085">You are receiving this business introduction because your business contact address was published for business enquiries. <a href="'+esc(unsub)+'">Unsubscribe</a>.</p>';
    try{
     const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.FROM_NAME?env.FROM_NAME+' <'+env.FROM_EMAIL+'>':env.FROM_EMAIL,to:[email],subject,html,headers:{'List-Unsubscribe':'<'+unsub+'>'}})});
     const out=await res.json().catch(()=>({}));if(!res.ok)throw Error(out.message||'Resend returned '+res.status);
-    sent++;await env.OPTOUTS.put(sentKey,JSON.stringify({sentAt:new Date().toISOString(),resendId:out.id||''}),{expirationTtl:691200});results.push({email,status:'sent',id:out.id||''});
-   }catch(err){failed++;results.push({email,status:'failed',reason:err.message});}
+    sent++;await markWeeklyContactSent(sender.uid,sender.token,email,week);results.push({email,status:'sent',id:out.id||''});
+   }catch(err){await releaseWeeklyContact(sender.uid,sender.token,email,week);failed++;results.push({email,status:'failed',reason:err.message});}
    if(recipients.indexOf(r)<recipients.length-1)await new Promise(resolve=>setTimeout(resolve,500));
   }
   return json({sent,failed,skipped,week,results},200,headers);
