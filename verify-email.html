@@ -72,14 +72,14 @@
     function showError(error) {
       const messages = {
         'auth/expired-action-code': 'This link has expired. Return to BizPilot and request a fresh email.',
-        'auth/invalid-action-code': 'This link is invalid or has already been used. Request a fresh email from BizPilot.',
+        'auth/invalid-action-code': 'This verification link is no longer valid or has already been used. Return to BizPilot, sign in, and request a fresh email.',
         'auth/user-disabled': 'This BizPilot account is disabled. Contact the platform owner.',
         'auth/user-not-found': 'The account for this link could not be found.',
         'auth/weak-password': 'Choose a stronger password with at least 6 characters.',
         'auth/expired-session': 'This password-reset session has expired. Request a new password-reset email.'
       };
       heading.textContent = 'We could not complete that action';
-      intro.textContent = 'For your security, this link may only be used once.';
+      intro.textContent = 'Firebase security links are single-use. If this link is old or incomplete, return to BizPilot, sign in, and request a fresh verification email.';
       status.textContent = messages[error?.code] || error?.message || 'The action could not be completed. Return to BizPilot and request a new email.';
       actionButton.classList.add('hidden');
       resetForm.classList.add('hidden');
@@ -96,7 +96,7 @@
       history.replaceState({}, document.title, cleanUrl.pathname + cleanUrl.search);
     }
     function requireValidLink() {
-      if (!code) throw new Error('This link is incomplete. Request a fresh email from BizPilot.');
+      if (!code) throw new Error('No verification code was included in this page address. Open the link inside the latest BizPilot verification email. If you no longer have it, return to BizPilot, sign in, and tap Resend verification email.');
       if (suppliedApiKey && suppliedApiKey !== firebaseConfig.apiKey) {
         throw new Error('This link belongs to a different project and cannot be used here.');
       }

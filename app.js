@@ -262,7 +262,28 @@ async function loadUserWorkspace(user){
   localStorage.setItem(STORE_KEY,JSON.stringify(state));
   cloudReady=true;setView(currentView||'overview');
 }
-resendVerification.addEventListener('click',async()=>{const user=auth.currentUser;if(!user)return;resendVerification.disabled=true;verificationMessage.textContent='Sending a new verification email…';try{await sendEmailVerification(user);verificationMessage.textContent='A new verification email has been sent. Check your inbox and spam folder.';}catch(error){verificationMessage.textContent=error.code==='auth/too-many-requests'?'Please wait before requesting another email.':error.message;}finally{resendVerification.disabled=false;}});
+resendVerification.addEventListener('click',async()=>{
+  const user=auth.currentUser;
+  if(!user){verificationMessage.textContent='Your sign-in session has ended. Sign in to BizPilot again, then choose Resend verification email.';return;}
+  resendVerification.disabled=true;
+  verificationMessage.textContent='Checking your account, then sending a fresh verification email…';
+  try{
+    await reload(user);
+    if(auth.currentUser?.emailVerified){
+      verificationMessage.textContent='Your email is already verified. Opening your workspace…';
+      checkVerification.click();
+      return;
+    }
+    await sendEmailVerification(auth.currentUser);
+    verificationMessage.textContent='A fresh verification email has been sent to '+(auth.currentUser.email||'your email address')+'. Check your inbox and spam folder. Use the newest email and ignore older verification links.';
+  }catch(error){
+    verificationMessage.textContent=error.code==='auth/too-many-requests'
+      ?'For security, Firebase is limiting repeated emails. Wait a few minutes, then try again.'
+      :error.code==='auth/network-request-failed'
+        ?'Network connection failed. Check your internet connection and try again.'
+        :'We could not send the email: '+error.message;
+  }finally{resendVerification.disabled=false;}
+});
 checkVerification.addEventListener('click',async()=>{const user=auth.currentUser;if(!user)return;checkVerification.disabled=true;verificationMessage.textContent='Checking your email verification…';try{await reload(user);if(auth.currentUser.emailVerified){verificationPanel.hidden=true;authForm.hidden=true;authLoading.hidden=false;authLoading.textContent='Email verified. Opening your workspace…';await loadUserWorkspace(auth.currentUser);authGate.hidden=true;notify('Email verified. Welcome to BizPilot.');}else{verificationMessage.textContent='We have not received confirmation yet. Open the verification email, then try again.';}}catch(error){verificationMessage.textContent='Could not check verification: '+error.message;}finally{checkVerification.disabled=false;}});
 verificationSignOut.addEventListener('click',async()=>{await signOut(auth);});
 $('#signOutButton').addEventListener('click',async()=>{try{await signOut(auth);}catch(error){notify('Could not sign out: '+error.message);}});
