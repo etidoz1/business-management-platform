@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=quick-actions-20261210">
+  <link rel="stylesheet" href="styles.css?v=workspace-signout-20261211">
 </head>
 <body>
   <div class="app-shell">
@@ -30,6 +30,7 @@
       </nav>
       <div class="sidebar-bottom">
         <div class="help-card"><span class="help-icon">✦</span><b>Grow with clarity</b><p>Keep your daily business activity in one place.</p><button id="quickGuide">Quick guide ↗</button></div>
+        <button class="nav-item sidebar-signout" id="signOutButton" type="button"><span aria-hidden="true">⇥</span> Sign out</button>
         <button class="nav-item" data-view="settings"><span>⚙</span> Settings</button>
         <button class="profile-mini" type="button" data-view="owner" aria-label="Open business owner profile"><span class="profile-avatar" id="ownerAvatar">U</span><span><b id="ownerSidebarName">Business owner</b><small id="ownerSidebarRole">Owner profile</small></span><span class="more">›</span></button>
       </div>
@@ -40,7 +41,7 @@
       <div class="content-wrap">
         <section class="welcome-row"><div><p class="eyebrow" id="todayLabel">YOUR BUSINESS AT A GLANCE</p><h1 id="pageTitle">Good morning. <span>Here's your overview.</span></h1><p class="subhead" id="pageSubtitle">A clear picture of what's happening in your business.</p></div><button class="primary-button" id="addPrimary">＋ <span id="primaryLabel">Add product</span></button></section>
         <div id="viewRoot" aria-live="polite"></div>
-        <footer>BizPilot <span>•</span> Independent business workspace <span class="footer-note">Demo data stays in this browser.</span></footer>
+        <footer>BizPilot <span>•</span> Independent business workspace <span class="footer-note">Your signed-in workspace keeps your business records connected.</span></footer>
       </div>
     </main>
   </div>
@@ -96,6 +97,6 @@
       </form>
     </section>
   </dialog>
-  <script type="module" src="app.js?v=quick-actions-20261210"></script>
+  <script type="module" src="app.js?v=workspace-signout-20261211"></script>
 </body>
 </html>
