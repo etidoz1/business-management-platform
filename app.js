@@ -220,8 +220,9 @@ const authEmail=$('#authEmail'),authPassword=$('#authPassword'),authName=$('#aut
 const verificationPanel=$('#verificationPanel'),verificationMessage=$('#verificationMessage');
 const resendVerification=$('#resendVerification'),checkVerification=$('#checkVerification');
 const verificationSignOut=$('#verificationSignOut');
-const ACTION_CONTINUE_URL='https://etidoz1.github.io/business-management-platform/';
-const verificationActionSettings={url:ACTION_CONTINUE_URL,handleCodeInApp:false};
+// Use Firebase's standard hosted email-action handler. A custom continue URL is
+// optional and was triggering auth/unauthorized-continue-uri for this project.
+// Users return to BizPilot after Firebase confirms the single-use verification link.
 let authTransition=0,authBusy=false;
 
 function authErrorMessage(error){
@@ -278,7 +279,7 @@ authForm.addEventListener('submit',async event=>{
       const credential=await createUserWithEmailAndPassword(auth,email,password);
       try{await updateProfile(credential.user,{displayName:fullName});}catch(profileError){console.warn('Profile name could not be saved yet:',profileError);}
       try{
-        await sendEmailVerification(credential.user,verificationActionSettings);
+        await sendEmailVerification(credential.user);
         showVerification(credential.user,'Your BizPilot account has been created. A verification email has been sent to '+email+'. Open the newest email and follow its verification instructions.');
       }catch(sendError){
         showVerification(credential.user,'Your account was created, but Firebase could not send the verification email: '+authErrorMessage(sendError)+' Use Resend verification email below when sending is available.');
@@ -321,7 +322,7 @@ resendVerification.addEventListener('click',async()=>{
   try{
     await reload(user);
     if(auth.currentUser.emailVerified){verificationMessage.textContent='Your email is already verified. Opening your workspace…';await openVerifiedWorkspace(auth.currentUser);return;}
-    await sendEmailVerification(auth.currentUser,verificationActionSettings);
+    await sendEmailVerification(auth.currentUser);
     verificationMessage.textContent='A new verification email has been sent to '+(auth.currentUser.email||'your email address')+'. Use only the newest email. Older links may no longer work.';
   }catch(error){verificationMessage.textContent=authErrorMessage(error);}
   finally{resendVerification.disabled=false;}
