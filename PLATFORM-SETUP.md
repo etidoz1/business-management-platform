@@ -27,3 +27,8 @@ Create \`platformAccess/{adminUid}\` with \`role: "admin"\` to grant access. Del
 See \`workers/email-engine/README.md\`. It requires Cloudflare Worker + KV, a verified Resend domain, Firebase owner UID allow-list and server-side secrets. The UI never stores email provider secrets. Website crawling is not enabled: prospects must be reviewed and saved with a public source URL and contact basis.
 
 A public email address is not blanket permission to send marketing. Check applicable rules for each recipient country, avoid personal/private addresses and honour opt-outs. Test only with addresses you control before launching.
+
+
+## Publish Firestore rules
+
+The repository's `firestore.rules` file must be published to Firebase separately. In Firebase Console → Firestore Database → Rules, replace the current rules with the contents of this file and click Publish. Do not skip this step: without the new rules, role dashboards and profile/prospect access will not work as intended.
