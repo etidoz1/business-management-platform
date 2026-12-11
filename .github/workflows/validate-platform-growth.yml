@@ -1,0 +1,20 @@
+name: Validate BizPilot platform growth
+on:
+  push:
+    branches:
+      - feature/global-growth-admin-owner-email-engine*
+  pull_request:
+    branches:
+      - main
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check browser module syntax
+        run: |
+          node --input-type=module --check < platform-growth.js
+          node --input-type=module --check < workers/email-engine/src/index.js

@@ -55,3 +55,23 @@ No frontend build step or package installation is required; Firebase SDK modules
 ## Development status
 
 **Firebase-backed MVP deployed for review.** Authentication, email verification and per-user Firestore storage are implemented. Shared team access and production SaaS hardening remain future milestones.
+
+
+## Global registration, platform dashboards and Growth Engine
+
+The global profile extension collects country, online/offline/hybrid model, industry, location, website and customer reach during sign-up, and provides a Business Profile editor. Platform dashboards are role-gated by Firestore `platformAccess/{uid}` records. The Owner dashboard manages admin access; the Admin dashboard provides read-only business registration oversight. The Growth & Email workspace saves prospects, uses the Cloudflare Worker/Tavily discovery endpoint to find public role-based business inboxes, and sends reviewed campaigns through Resend with opt-out handling. See `PLATFORM-SETUP.md` and `workers/email-engine/README.md` for required manual provisioning and secrets.
+
+**Not activated by code commits alone:** Firebase Firestore rules must be published, the first owner UID must be provisioned, and the Cloudflare Worker/KV/Resend/Tavily credentials must be configured. No campaign is sent until the owner explicitly approves it.
+
+## Custom email verification handler
+
+The repository includes `verify-email.html`, a Firebase Auth action-code handler. It accepts Firebase's `mode=verifyEmail` and `oobCode` query parameters, calls Firebase Auth `applyActionCode`, reports expired/invalid/used codes distinctly, and removes the one-time code from the visible URL after successful verification.
+
+To activate the custom handler after this change is merged and GitHub Pages has deployed it:
+
+1. Confirm `https://etidoz1.github.io/business-management-platform/verify-email.html` loads.
+2. In Firebase Console → Authentication → Templates → Email address verification, open the template's action URL/customise settings.
+3. Set the custom action URL/handler to `https://etidoz1.github.io/business-management-platform/verify-email.html` and save. Keep Firebase's generated action link placeholder (for example `%LINK%`) intact in the email template; do not paste a one-time verification URL into the template.
+4. Send a fresh verification email from BizPilot and test the newest message only.
+
+The custom handler must be deployed and configured in the Firebase email template before it is used. Existing verification links keep their original handler and should not be reused. This handler does not bypass Firebase verification or change account roles.
