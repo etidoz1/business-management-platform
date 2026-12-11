@@ -6,7 +6,7 @@ const auth=getAuth(getApp()), db=getFirestore(getApp());
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const PROFILE_DRAFT='bizpilot_registration_profile_v1', WORKSPACE_KEY='bizpilot_workspace_v1';
-let user=null, role='user', profiles=[], prospects=[], endpoint=localStorage.getItem('bizpilot_email_endpoint')||'';
+let user=null, role='user', profiles=[], prospects=[], platformRoles=[], endpoint=localStorage.getItem('bizpilot_email_endpoint')||'';
 function note(s){const t=$('#toast');if(!t)return;t.textContent=s;t.classList.add('show');clearTimeout(window.__growthToast);window.__growthToast=setTimeout(()=>t.classList.remove('show'),3200);}
 function workspace(){try{return JSON.parse(localStorage.getItem(WORKSPACE_KEY)||'{}')}catch{return {}}}
 
@@ -55,7 +55,23 @@ function heading(title,html,sub,view){
 }
 function stat(a,b,c){return '<article class="stat-card"><div class="stat-top">'+esc(a)+'</div><div class="stat-value">'+esc(b)+'</div><div class="stat-foot">'+esc(c||'')+'</div></article>';}
 function denied(){return '<section class="panel page-panel"><h3>Platform access is not assigned</h3><p class="muted">This account is a business user. Platform roles must be provisioned by the owner in the protected Firebase platformAccess collection. Users cannot promote themselves.</p></section>';}
-async function loadProfiles(){const s=await getDocs(collection(db,'businessProfiles'));profiles=s.docs.map(d=>({id:d.id,...d.data()}));}
+async function loadProfiles(){const s=await getDocs(collection(db,'businessProfiles'));profiles=s.docs.map(d=>({id:d.id,...d.data()}));if(role==='owner'){const a=await getDocs(collection(db,'platformAccess'));platformRoles=a.docs.map(d=>({id:d.id,...d.data()}));}}
+async function saveAdminRole(e){
+ e.preventDefault();if(role!=='owner')return;
+ const uid=String(new FormData(e.currentTarget).get('uid')||'').trim();
+ if(!uid||uid===user.uid)return note('Enter another user’s exact Firebase UID.');
+ await setDoc(doc(db,'platformAccess',uid),{role:'admin',createdAt:serverTimestamp()},{merge:true});
+ await loadProfiles();$('#viewRoot').innerHTML=ownerView();bindAdminControls();note('Administrator access granted.');
+}
+async function revokeAdmin(uid){
+ if(role!=='owner'||!confirm('Revoke administrator access for this UID?'))return;
+ await deleteDoc(doc(db,'platformAccess',uid));await loadProfiles();$('#viewRoot').innerHTML=ownerView();bindAdminControls();note('Administrator access revoked.');
+}
+function bindAdminControls(){
+ $('#adminRoleForm')?.addEventListener('submit',saveAdminRole);
+ $('#viewRoot')?.querySelectorAll('[data-revoke-admin]').forEach(b=>b.addEventListener('click',()=>revokeAdmin(b.dataset.revokeAdmin)));
+}
+
 function directory(adminOnly){
  const rows=profiles.map(p=>'<tr><td><b>'+esc(p.businessName||'Business')+'</b><br><small>'+esc(p.contactEmail||'')+'</small></td><td>'+esc(p.country||'—')+'</td><td>'+esc(p.operatingModel||'—')+'</td><td>'+esc(p.industry||'—')+'</td><td>'+esc(p.city||'—')+'</td></tr>').join('');
  return '<section class="panel page-panel"><div class="panel-head"><div><h3>Business registrations</h3><p>Registered businesses by country, model and industry</p></div><button class="secondary-button" id="platformRefresh">Refresh</button></div>'+
@@ -65,7 +81,7 @@ function ownerView(){
  if(role!=='owner')return denied();
  const countryCount=new Set(profiles.map(p=>p.country).filter(x=>x&&x!=='Not specified')).size;
  return '<div class="stats-grid">'+stat('Registered businesses',profiles.length,'Business profiles')+stat('Countries represented',countryCount,'Global reach')+stat('Online / hybrid',profiles.filter(p=>['Online','Both'].includes(p.operatingModel)).length,'Digital and hybrid')+stat('Offline',profiles.filter(p=>p.operatingModel==='Offline').length,'Physical locations')+'</div>'+directory(false)+
- '<section class="panel page-panel"><h3>Platform authority</h3><p class="muted">Only the owner can provision or revoke administrator roles. The initial owner is securely bootstrapped in Firebase Console; in-app role changes will be added after a server-side audited role service is deployed.</p><a href="https://console.firebase.google.com/project/business-management-plat-bc26e/firestore" target="_blank" rel="noopener">Open Firebase role provisioning ↗</a></section>';
+ '<section class="panel page-panel"><h3>Administrator access</h3><p class="muted">Grant or revoke administrator access using the exact Firebase Authentication UID. Only the platform owner can make these changes.</p><form id="adminRoleForm" class="growth-form"><div class="field full"><label>Firebase user UID *</label><input name="uid" required autocomplete="off" placeholder="Paste the exact Firebase Auth UID"></div><div class="field full"><button class="primary-button" type="submit">Grant administrator access</button></div></form><div class="table-wrap"><table><thead><tr><th>USER UID</th><th>ROLE</th><th>ACTION</th></tr></thead><tbody>'+(platformRoles.filter(p=>p.role==='admin').map(p=>'<tr><td>'+esc(p.id)+'</td><td>ADMIN</td><td><button class="text-button" data-revoke-admin="'+esc(p.id)+'">Revoke access</button></td></tr>').join('')||'<tr><td colspan="3">No administrators assigned.</td></tr>')+'</tbody></table></div></section>';
 }
 function adminView(){
  if(!['owner','admin'].includes(role))return denied();
@@ -109,7 +125,7 @@ async function openView(view){
   if(['admin','growth'].includes(view)&&!['owner','admin'].includes(role)){root.innerHTML=denied();return;}
   if(view==='profile'){const p=await getDoc(doc(db,'businessProfiles',user.uid));root.innerHTML=profileView(p.exists()?p.data():{});$('#businessProfileForm')?.addEventListener('submit',saveBusinessProfile);return;}
   await loadProfiles();if(view==='growth')await loadProspects();
-  root.innerHTML=view==='owner'?ownerView():view==='admin'?adminView():growthView();
+  root.innerHTML=view==='owner'?ownerView():view==='admin'?adminView():growthView();if(view==='owner')bindAdminControls();
   $('#platformRefresh')?.addEventListener('click',()=>openView(view));
   $('#prospectForm')?.addEventListener('submit',saveProspect);
   $('#campaignForm')?.addEventListener('submit',sendCampaign);
