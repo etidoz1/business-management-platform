@@ -1,6 +1,6 @@
 # BizPilot Email Engine
 
-The Cloudflare Worker sends reviewed business-introduction campaigns through Resend. It verifies Firebase ID tokens, restricts senders to an explicit UID allow-list, limits requests to 20 recipients, requires an HTTPS source URL and documented contact basis, and honours global opt-outs in Cloudflare KV.
+The Cloudflare Worker sends reviewed business-introduction campaigns through Resend. It verifies Firebase ID tokens, restricts senders to an explicit UID allow-list, processes requests in batches of up to 20 recipients, requires an HTTPS source URL and documented contact basis, and honours global opt-outs and weekly recipient suppression in Cloudflare KV.
 
 ## Setup
 1. Create a Resend account and verify the sending domain.
@@ -23,7 +23,9 @@ The Worker cannot discover prospects until the Tavily API key and sender role ar
 - Firebase token signature, issuer and audience are verified.
 - Only explicitly allowed UIDs can send.
 - Resend credentials remain server-side.
-- Maximum 20 recipients per request.
+- Maximum 20 recipients per request; the BizPilot dashboard automatically processes larger approved lists in sequential batches.
+- Successful sends are recorded in KV by a one-way hash of recipient address and UTC ISO week; the same address is skipped for the remainder of that week.
+- Weekly send markers expire after eight days. Failed sends are not marked as contacted, so they can be retried after review.
 - Every recipient must have a valid email, HTTPS public source URL and contact basis.
 - Unsubscribed email addresses are stored in KV and skipped in later campaigns.
 - Every message includes an unsubscribe link and List-Unsubscribe header.
