@@ -123,11 +123,12 @@ export default {async fetch(request,env){
    const token=await tokenFor(email,env.OPTOUT_SECRET),unsub=url.origin+'/unsubscribe?email='+encodeURIComponent(email)+'&token='+encodeURIComponent(token);
    const personalised=body.replaceAll('{{business}}',business);
    const html='<div style="font-family:Arial,sans-serif;line-height:1.6;white-space:pre-wrap">'+esc(personalised)+'</div><hr><p style="font:12px Arial;color:#667085">You are receiving this business introduction because your business contact address was published for business enquiries. <a href="'+esc(unsub)+'">Unsubscribe</a>.</p>';
+   let delivered=false;
    try{
     const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.FROM_NAME?env.FROM_NAME+' <'+env.FROM_EMAIL+'>':env.FROM_EMAIL,to:[email],subject,html,headers:{'List-Unsubscribe':'<'+unsub+'>'}})});
     const out=await res.json().catch(()=>({}));if(!res.ok)throw Error(out.message||'Resend returned '+res.status);
-    sent++;await markWeeklyContactSent(sender.uid,sender.token,email,week);results.push({email,status:'sent',id:out.id||''});
-   }catch(err){await releaseWeeklyContact(sender.uid,sender.token,email,week);failed++;results.push({email,status:'failed',reason:err.message});}
+    delivered=true;sent++;await markWeeklyContactSent(sender.uid,sender.token,email,week).catch(()=>{});results.push({email,status:'sent',id:out.id||''});
+   }catch(err){if(!delivered){await releaseWeeklyContact(sender.uid,sender.token,email,week).catch(()=>{});failed++;results.push({email,status:'failed',reason:err.message});}else{results.push({email,status:'sent',id:''});}}
    if(recipients.indexOf(r)<recipients.length-1)await new Promise(resolve=>setTimeout(resolve,500));
   }
   return json({sent,failed,skipped,week,results},200,headers);
