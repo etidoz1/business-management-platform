@@ -63,3 +63,6 @@
 .ai-proposal-item-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 .ai-proposal-item-actions button{min-height:36px}
 .ai-proposal-actions button:disabled,.ai-proposal-item-actions button:disabled{opacity:.55;cursor:wait}
+
+/* Sidebar sign-out action: positioned directly above Settings. */
+.sidebar-signout{color:#c45b5b!important;margin-top:4px}.sidebar-signout:hover{background:rgba(196,91,91,.09)!important}.sidebar-signout span{font-size:17px}
