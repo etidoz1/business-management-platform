@@ -1,0 +1,15 @@
+name = "bizpilot-email-engine"
+main = "src/index.js"
+compatibility_date = "2026-12-11"
+
+[vars]
+APP_ORIGIN = "https://etidoz1.github.io"
+FROM_NAME = "BizPilot"
+
+# Bind a Cloudflare KV namespace as OPTOUTS:
+# [[kv_namespaces]]
+# binding = "OPTOUTS"
+# id = "YOUR_KV_NAMESPACE_ID"
+#
+# Add secrets using Wrangler:
+# TAVILY_API_KEY, RESEND_API_KEY, FROM_EMAIL, OPTOUT_SECRET, ALLOWED_SENDER_UIDS
