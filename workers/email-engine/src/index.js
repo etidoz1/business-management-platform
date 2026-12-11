@@ -82,7 +82,7 @@ export default {async fetch(request,env){
   await env.OPTOUTS.put(email,'1');
   return new Response('You have been unsubscribed from BizPilot marketing emails.',{status:200,headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});
  }
- if(request.method!=='POST'||url.pathname!=='/send-campaign')return json({error:'Not found'},404,headers);
+ if(request.method!=='POST'||!['/send-campaign','/discover'].includes(url.pathname))return json({error:'Not found'},404,headers);
  try{
   await allowedUid(request,env);
   if(url.pathname==='/discover'){
