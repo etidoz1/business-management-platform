@@ -34,9 +34,12 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['week', 'emailHash', 'status', 'createdAt'])
         && request.resource.data.week is string
         && request.resource.data.emailHash is string
-        && request.resource.data.status == 'sending';
+        && request.resource.data.status == 'sending'
+        && request.resource.data.createdAt is timestamp;
       allow update: if signedIn() && request.auth.uid == userId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'sentAt']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'sentAt'])
+        && request.resource.data.status == 'sent'
+        && request.resource.data.sentAt is timestamp;
       allow delete: if signedIn() && request.auth.uid == userId;
     }
 
