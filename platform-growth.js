@@ -43,7 +43,7 @@ function addNav(){
  }
  if(!['owner','admin'].includes(role)||$('[data-platform-view="owner"]'))return;
  const label=document.createElement('p');label.className='nav-label platform-nav-label';label.textContent='PLATFORM';nav.appendChild(label);
- const items=[];if(role==='owner')items.push(['owner','♛','Owner dashboard']);items.push(['admin','▣','Admin dashboard'],['growth','✉','Growth & email']);items.forEach(x=>{
+ const items=[];if(role==='owner')items.push(['owner','♛','Owner dashboard']);items.push(['admin','▣','Admin dashboard']);if(role==='owner')items.push(['growth','✉','Growth & email']);items.forEach(x=>{
   const b=document.createElement('button');b.className='nav-item platform-nav-item';b.type='button';b.dataset.platformView=x[0];b.innerHTML='<span>'+x[1]+'</span> '+x[2];b.addEventListener('click',()=>openView(x[0]));nav.appendChild(b);
  });
 }
@@ -124,7 +124,8 @@ async function openView(view){
  activeView=view;heading(titles[view][0],titles[view][1],titles[view][2],view);const root=$('#viewRoot');root.innerHTML='<section class="panel page-panel"><p class="muted">Loading…</p></section>';
  try{
   if(view==='owner'&&role!=='owner'){root.innerHTML=denied();return;}
-  if(['admin','growth'].includes(view)&&!['owner','admin'].includes(role)){root.innerHTML=denied();return;}
+  if(view==='admin'&&!['owner','admin'].includes(role)){root.innerHTML=denied();return;}
+  if(view==='growth'&&role!=='owner'){root.innerHTML=denied();return;}
   if(view==='profile'){const p=await getDoc(doc(db,'businessProfiles',user.uid));root.innerHTML=profileView(p.exists()?p.data():{});$('#businessProfileForm')?.addEventListener('submit',saveBusinessProfile);return;}
   await loadProfiles();if(view==='growth')await loadProspects();
   root.innerHTML=view==='owner'?ownerView():view==='admin'?adminView():growthView();if(view==='owner')bindAdminControls();
