@@ -6,7 +6,7 @@ const auth=getAuth(getApp()), db=getFirestore(getApp());
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const PROFILE_DRAFT='bizpilot_registration_profile_v1', WORKSPACE_KEY='bizpilot_workspace_v1';
-let user=null, role='user', profiles=[], prospects=[], platformRoles=[], endpoint=localStorage.getItem('bizpilot_email_endpoint')||'';
+let user=null, role='user', profiles=[], prospects=[], candidates=[], platformRoles=[], endpoint=localStorage.getItem('bizpilot_email_endpoint')||'';
 function note(s){const t=$('#toast');if(!t)return;t.textContent=s;t.classList.add('show');clearTimeout(window.__growthToast);window.__growthToast=setTimeout(()=>t.classList.remove('show'),3200);}
 function workspace(){try{return JSON.parse(localStorage.getItem(WORKSPACE_KEY)||'{}')}catch{return {}}}
 
@@ -110,8 +110,10 @@ async function saveBusinessProfile(e){
 
 async function loadProspects(){const s=await getDocs(collection(db,'users',user.uid,'growthProspects'));prospects=s.docs.map(d=>({id:d.id,...d.data()}));}
 function growthView(){
+ const candidateRows=candidates.map((p,i)=>'<tr><td><b>'+esc(p.business)+'</b><br><small>'+esc(p.email)+'</small></td><td>'+esc(p.country||'—')+'</td><td><a href="'+esc(p.sourceUrl)+'" target="_blank" rel="noopener">Open source ↗</a></td><td><button class="text-button" data-save-candidate="'+i+'">Save prospect</button></td></tr>').join('');
  const rows=prospects.map(p=>'<tr><td><b>'+esc(p.business)+'</b><br><small>'+esc(p.email)+'</small></td><td>'+esc(p.country||'—')+'</td><td>'+esc(p.industry||'—')+'</td><td><a href="'+esc(p.sourceUrl)+'" target="_blank" rel="noopener">Source ↗</a></td><td>'+esc(p.basis)+'</td><td>'+(p.optOut?'Opted out':'Eligible')+'</td><td><button class="text-button" data-remove="'+esc(p.id)+'">Remove</button></td></tr>').join('');
  return '<section class="panel page-panel"><h3>Business prospect discovery</h3><p class="muted">Save relevant public business contact addresses with the source URL and a documented lawful contact basis.</p><div class="growth-callout"><b>Responsible outreach</b><p>Public availability is not blanket permission to market. Respect each country’s rules, avoid private personal addresses, record why contact is relevant and honour opt-outs.</p></div>'+
+ '<form id="discoveryForm" class="growth-form"><div class="field full"><label>Business type or search phrase *</label><input name="query" required placeholder="e.g. independent accounting firms"></div><div class="field"><label>Country</label><input name="country" placeholder="e.g. Ghana"></div><div class="field"><label>Industry</label><input name="industry" placeholder="e.g. professional services"></div><div class="field"><label>Operating model</label><select name="operatingModel"><option value="">Any</option><option>Online</option><option>Offline</option><option>Both</option></select></div><div class="field"><label>Email discovery Worker URL</label><input name="endpoint" type="url" value="'+esc(endpoint)+'" placeholder="https://your-worker.workers.dev"></div><div class="field full"><button class="primary-button" type="submit">Search public business websites</button></div></form><section class="panel-subsection"><h3>Discovered public business contacts</h3><p class="growth-form-note">Only role-based business addresses are shown. Results are subject to robots.txt checks and must be reviewed before saving or contacting.</p><div class="table-wrap"><table><thead><tr><th>BUSINESS / EMAIL</th><th>COUNTRY</th><th>PUBLIC SOURCE</th><th>ACTION</th></tr></thead><tbody>'+(candidateRows||'<tr><td colspan="4">Run a search to discover public business contacts.</td></tr>')+'</tbody></table></div></section>'+
  '<form id="prospectForm" class="growth-form"><div class="field"><label>Business name *</label><input name="business" required></div><div class="field"><label>Business email *</label><input name="email" type="email" required></div><div class="field"><label>Country</label><input name="country"></div><div class="field"><label>Industry</label><input name="industry"></div><div class="field"><label>Website</label><input name="website" type="url"></div><div class="field"><label>Public source URL *</label><input name="sourceUrl" type="url" required placeholder="https://..."></div><div class="field full"><label>Contact basis *</label><input name="basis" required placeholder="Why this business contact is relevant"></div><div class="field full"><label><input name="optOut" type="checkbox"> Do not contact / opted out</label></div><div class="field full"><button class="primary-button">Save prospect</button></div></form>'+
  '<div class="growth-search"><b>Find public business contacts</b><p>Search company websites and public business directories, then review each result and save its original source.</p><a target="_blank" rel="noopener" href="https://www.google.com/search?q='+encodeURIComponent('business directory company contact email')+'">Search public business directories ↗</a></div>'+
  '<section class="panel-subsection"><h3>Prospects ('+prospects.length+')</h3><div class="table-wrap"><table><thead><tr><th>BUSINESS / EMAIL</th><th>COUNTRY</th><th>INDUSTRY</th><th>SOURCE</th><th>CONTACT BASIS</th><th>STATUS</th><th></th></tr></thead><tbody>'+(rows||'<tr><td colspan="7">No prospects saved yet.</td></tr>')+'</tbody></table></div></section>'+
@@ -127,12 +129,31 @@ async function openView(view){
   await loadProfiles();if(view==='growth')await loadProspects();
   root.innerHTML=view==='owner'?ownerView():view==='admin'?adminView():growthView();if(view==='owner')bindAdminControls();
   $('#platformRefresh')?.addEventListener('click',()=>openView(view));
+  $('#discoveryForm')?.addEventListener('submit',discoverBusinesses);
   $('#prospectForm')?.addEventListener('submit',saveProspect);
   $('#campaignForm')?.addEventListener('submit',sendCampaign);
   root.querySelectorAll('[data-remove]').forEach(b=>b.addEventListener('click',async()=>{await deleteDoc(doc(db,'users',user.uid,'growthProspects',b.dataset.remove));await loadProspects();root.innerHTML=growthView();bindGrowth();note('Prospect removed.');}));
  }catch(e){root.innerHTML='<section class="panel page-panel"><h3>Could not load this view</h3><p class="muted">'+esc(e.message)+'</p><p class="growth-form-note">Check Firestore rules and the platformAccess role document.</p></section>';}
 }
-function bindGrowth(){ $('#prospectForm')?.addEventListener('submit',saveProspect);$('#campaignForm')?.addEventListener('submit',sendCampaign);$('#viewRoot')?.querySelectorAll('[data-remove]').forEach(b=>b.addEventListener('click',async()=>{await deleteDoc(doc(db,'users',user.uid,'growthProspects',b.dataset.remove));await loadProspects();$('#viewRoot').innerHTML=growthView();bindGrowth();}));}
+function bindGrowth(){ $('#discoveryForm')?.addEventListener('submit',discoverBusinesses);$('#prospectForm')?.addEventListener('submit',saveProspect);$('#campaignForm')?.addEventListener('submit',sendCampaign);$('#viewRoot')?.querySelectorAll('[data-save-candidate]').forEach(b=>b.addEventListener('click',()=>saveCandidate(Number(b.dataset.saveCandidate))));$('#viewRoot')?.querySelectorAll('[data-remove]').forEach(b=>b.addEventListener('click',async()=>{await deleteDoc(doc(db,'users',user.uid,'growthProspects',b.dataset.remove));await loadProspects();$('#viewRoot').innerHTML=growthView();bindGrowth();}));}
+async function discoverBusinesses(e){
+ e.preventDefault();const f=e.currentTarget,d=Object.fromEntries(new FormData(f).entries()),url=String(d.endpoint||'').trim().replace(/\/+$/,'');
+ if(!url)return note('Enter the deployed email Worker URL first.');
+ const button=f.querySelector('button[type=submit]');button.disabled=true;button.textContent='Searching public websites…';
+ try{
+  localStorage.setItem('bizpilot_email_endpoint',url);endpoint=url;
+  const token=await user.getIdToken(),response=await fetch(url+'/discover',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({query:d.query,country:d.country,industry:d.industry,operatingModel:d.operatingModel})});
+  const result=await response.json();if(!response.ok)throw new Error(result.error||'Discovery search failed.');
+  candidates=Array.isArray(result.candidates)?result.candidates:[];$('#viewRoot').innerHTML=growthView();bindGrowth();note('Discovery found '+candidates.length+' public business contact(s). Review each before saving.');
+ }catch(err){note('Business discovery failed: '+err.message);}finally{if(button.isConnected){button.disabled=false;button.textContent='Search public business websites';}}
+}
+async function saveCandidate(index){
+ const p=candidates[index];if(!p)return;
+ if(prospects.some(x=>x.email.toLowerCase()===String(p.email).toLowerCase()))return note('This email is already in your prospect list.');
+ await setDoc(doc(collection(db,'users',user.uid,'growthProspects')),{business:p.business,email:p.email,country:p.country||'',industry:p.industry||'',website:p.website||'',sourceUrl:p.sourceUrl,basis:p.basis,optOut:false,createdAt:serverTimestamp()});
+ await loadProspects();$('#viewRoot').innerHTML=growthView();bindGrowth();note('Reviewed prospect saved.');
+}
+
 async function saveProspect(e){
  e.preventDefault();const f=e.currentTarget,d=Object.fromEntries(new FormData(f).entries()),email=String(d.email||'').trim().toLowerCase();
  if(prospects.some(p=>p.email.toLowerCase()===email))return note('That email is already saved.');
