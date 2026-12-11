@@ -58,7 +58,6 @@
     const params = new URLSearchParams(location.search);
     const mode = params.get('mode');
     const code = params.get('oobCode');
-    const suppliedApiKey = params.get('apiKey');
     const heading = document.querySelector('#heading');
     const intro = document.querySelector('#intro');
     const status = document.querySelector('#status');
@@ -97,9 +96,9 @@
     }
     function requireValidLink() {
       if (!code) throw new Error('No verification code was included in this page address. Open the link inside the latest BizPilot verification email. If you no longer have it, return to BizPilot, sign in, and tap Resend verification email.');
-      if (suppliedApiKey && suppliedApiKey !== firebaseConfig.apiKey) {
-        throw new Error('This link belongs to a different project and cannot be used here.');
-      }
+      // Do not reject a valid one-time action code solely because Firebase's
+      // generated email URL still contains a previously configured API key.
+      // checkActionCode/applyActionCode below validate the code against this app.
     }
 
     try {
