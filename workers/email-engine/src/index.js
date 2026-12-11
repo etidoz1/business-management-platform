@@ -12,6 +12,45 @@ async function googleKeys(){
  if(cachedKeys&&Date.now()-keysFetchedAt<3600000)return cachedKeys;
  const r=await fetch(KEY_URL);if(!r.ok)throw Error('Could not verify Firebase sign-in.');cachedKeys=await r.json();keysFetchedAt=Date.now();return cachedKeys;
 }
+async function robotsAllows(pageUrl){
+ try{
+  const u=new URL(pageUrl),r=await fetch(u.origin+'/robots.txt',{headers:{'User-Agent':'BizPilotBusinessDirectoryBot/1.0'}});
+  if(!r.ok)return true;
+  const lines=(await r.text()).split(/\r?\n/);let active=false;const blocked=[];
+  for(const raw of lines){const line=raw.split('#')[0].trim();if(!line)continue;const m=line.match(/^user-agent:\s*(.+)$/i);if(m){active=m[1].trim()==='*';continue;}if(active){const d=line.match(/^disallow:\s*(.*)$/i);if(d&&d[1])blocked.push(d[1].trim());}}
+  return !blocked.some(path=>u.pathname.startsWith(path));
+ }catch{return false;}
+}
+async function discoverBusinesses(payload,env){
+ if(!env.TAVILY_API_KEY)throw Error('Set the TAVILY_API_KEY Worker secret to enable public business discovery.');
+ const query=String(payload.query||'').trim(),country=String(payload.country||'').trim(),industry=String(payload.industry||'').trim(),model=String(payload.operatingModel||'').trim();
+ if(query.length<3)throw Error('Enter a business type or search phrase.');
+ const searchQuery=[query,industry,country,model,'official business contact email'].filter(Boolean).join(' ');
+ const response=await fetch('https://api.tavily.com/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:env.TAVILY_API_KEY,query:searchQuery,search_depth:'basic',max_results:8,include_answer:false})});
+ const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.message||'Business search provider failed.');
+ const found=new Map();
+ for(const item of (result.results||[]).slice(0,8)){
+  let page;try{page=new URL(item.url);}catch{continue;}
+  if(!['http:','https:'].includes(page.protocol)||!(await robotsAllows(page.href)))continue;
+  try{
+   const res=await fetch(page.href,{headers:{'User-Agent':'BizPilotBusinessDirectoryBot/1.0 (public business contact discovery)'},redirect:'follow'});
+   const type=res.headers.get('content-type')||'';const length=Number(res.headers.get('content-length')||0);
+   if(!res.ok||!type.includes('text/html')||(length&&length>1800000))continue;
+   const html=(await res.text()).slice(0,1800000);
+   const matches=html.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[];
+   const host=new URL(res.url||page.href).hostname.replace(/^www\./,'');
+   for(const raw of matches){
+    const email=raw.toLowerCase().replace(/[.,;:]+$/,'');
+    const local=email.split('@')[0],domain=email.split('@')[1];
+    if(!/^(info|contact|hello|sales|enquiries|enquiry|business|office|support|admin|marketing|orders)$/.test(local))continue;
+    if(['example.com','domain.com','email.com'].includes(domain))continue;
+    if(!found.has(email))found.set(email,{business:item.title||host,email,website:page.origin,country,industry,sourceUrl:page.href,basis:'Public role-based business contact address found on a website that permits this crawl.'});
+   }
+  }catch{}
+ }
+ return Array.from(found.values()).slice(0,25);
+}
+
 async function allowedUid(request,env){
  const h=request.headers.get('Authorization')||'',token=h.startsWith('Bearer ')?h.slice(7):'';
  if(!token)throw Error('Sign in is required.');
@@ -46,6 +85,11 @@ export default {async fetch(request,env){
  if(request.method!=='POST'||url.pathname!=='/send-campaign')return json({error:'Not found'},404,headers);
  try{
   await allowedUid(request,env);
+  if(url.pathname==='/discover'){
+   const payload=await request.json();
+   const candidates=await discoverBusinesses(payload,env);
+   return json({candidates},200,headers);
+  }
   if(!env.RESEND_API_KEY||!env.FROM_EMAIL||!env.OPTOUT_SECRET||!env.OPTOUTS)throw Error('Configure Resend, sender identity, opt-out secret and the OPTOUTS KV binding.');
   const p=await request.json(),subject=String(p.subject||'').trim(),body=String(p.body||'').trim(),recipients=Array.isArray(p.recipients)?p.recipients:[];
   if(!subject||!body||!recipients.length||recipients.length>20)throw Error('Provide a subject, message and 1–20 recipients.');
