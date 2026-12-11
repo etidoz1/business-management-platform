@@ -23,9 +23,8 @@ The Worker cannot discover prospects until the Tavily API key and sender role ar
 - Firebase token signature, issuer and audience are verified.
 - Only explicitly allowed UIDs can send.
 - Resend credentials remain server-side.
-- Maximum 20 recipients per request; the BizPilot dashboard automatically processes larger approved lists in sequential batches.
-- Successful sends are recorded in KV by a one-way hash of recipient address and UTC ISO week; the same address is skipped for the remainder of that week.
-- Weekly send markers expire after eight days. Failed sends are not marked as contacted, so they can be retried after review.
+- Maximum 20 recipients per request; the BizPilot dashboard automatically processes larger approved lists in sequential batches with a short pause between individual messages.
+- Each approved recipient is atomically claimed in the owner's Firestore `users/{uid}/emailOutreach` collection using a one-way hash of the address and UTC ISO week. This prevents duplicate sends across concurrent campaign requests. Successful sends remain locked for that week; failed provider sends release their claim for a reviewed retry.
 - Every recipient must have a valid email, HTTPS public source URL and contact basis.
 - Unsubscribed email addresses are stored in KV and skipped in later campaigns.
 - Every message includes an unsubscribe link and List-Unsubscribe header.
