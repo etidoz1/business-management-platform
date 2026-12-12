@@ -22,6 +22,12 @@ const appCheck = initializeAppCheck(firebaseApp, {
 });
 const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
+// Firebase still owns the email action URL for this project. This continue URL
+// returns users to BizPilot after Firebase completes the verification action.
+const emailVerificationSettings = {
+  url: 'https://etidoz1.github.io/business-management-platform/?emailVerified=1',
+  handleCodeInApp: false
+};
 let cloudReady = false;
 let authMode = 'login';
 
@@ -280,7 +286,7 @@ authForm.addEventListener('submit',async event=>{
       try{await updateProfile(credential.user,{displayName:fullName});}catch(profileError){console.warn('Profile name could not be saved yet:',profileError);}
       let registrationNotice='Your BizPilot account has been created. A verification email has been sent to '+email+'. Open the newest email, confirm your address, then sign in.';
       try{
-        await sendEmailVerification(credential.user);
+        await sendEmailVerification(credential.user, emailVerificationSettings);
       }catch(sendError){
         registrationNotice='Your account was created, but Firebase could not send the verification email: '+authErrorMessage(sendError)+' Sign in and use Resend verification email.';
       }
@@ -329,7 +335,7 @@ resendVerification.addEventListener('click',async()=>{
   try{
     await reload(user);
     if(auth.currentUser.emailVerified){verificationMessage.textContent='Your email is already verified. Opening your workspace…';await openVerifiedWorkspace(auth.currentUser);return;}
-    await sendEmailVerification(auth.currentUser);
+    await sendEmailVerification(auth.currentUser, emailVerificationSettings);
     verificationMessage.textContent='A new verification email has been sent to '+(auth.currentUser.email||'your email address')+'. Use only the newest email. Older links may no longer work.';
   }catch(error){verificationMessage.textContent=authErrorMessage(error);}
   finally{resendVerification.disabled=false;}
