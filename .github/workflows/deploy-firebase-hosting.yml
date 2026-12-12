@@ -1,10 +1,21 @@
 name: Deploy BizPilot verification page to Firebase Hosting
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "firebase-hosting/**"
+      - "firebase.json"
+      - ".github/workflows/deploy-firebase-hosting.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: firebase-hosting-live
+  cancel-in-progress: true
 
 jobs:
   deploy:
